@@ -70,7 +70,10 @@ describe('live special: proxy-cache endpoints', () => {
       await expect(kong.proxyCache.delete(cacheKey, plugin.id)).resolves.toBeUndefined();
       await expect(kong.proxyCache.get(cacheKey, plugin.id)).rejects.toSatisfy((error: unknown) => {
         expect(error).toBeInstanceOf(KongHttpError);
-        expect((error as KongHttpError).status).toBe(404);
+        if (!(error instanceof KongHttpError)) {
+          return false;
+        }
+        expect(error.status).toBe(404);
         return true;
       });
 
@@ -82,7 +85,10 @@ describe('live special: proxy-cache endpoints', () => {
       await expect(kong.proxyCache.delete(secondKey)).resolves.toBeUndefined();
       await expect(kong.proxyCache.get(secondKey)).rejects.toSatisfy((error: unknown) => {
         expect(error).toBeInstanceOf(KongHttpError);
-        expect((error as KongHttpError).status).toBe(404);
+        if (!(error instanceof KongHttpError)) {
+          return false;
+        }
+        expect(error.status).toBe(404);
         return true;
       });
 

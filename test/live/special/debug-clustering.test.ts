@@ -31,17 +31,21 @@ describe('live special: debug and clustering endpoints', () => {
   it('returns 400 on /clustering/data-planes and /clustering/status on a standalone node', async () => {
     await expect(kong.clustering.dataPlanes()).rejects.toSatisfy((error: unknown) => {
       expect(error).toBeInstanceOf(KongHttpError);
-      const httpError = error as KongHttpError;
-      expect(httpError.status).toBe(400);
-      expect(httpError.message).toMatch(/control plane/i);
+      if (!(error instanceof KongHttpError)) {
+        return false;
+      }
+      expect(error.status).toBe(400);
+      expect(error.message).toMatch(/control plane/i);
       return true;
     });
 
     await expect(kong.clustering.status()).rejects.toSatisfy((error: unknown) => {
       expect(error).toBeInstanceOf(KongHttpError);
-      const httpError = error as KongHttpError;
-      expect(httpError.status).toBe(400);
-      expect(httpError.message).toMatch(/control plane/i);
+      if (!(error instanceof KongHttpError)) {
+        return false;
+      }
+      expect(error.status).toBe(400);
+      expect(error.message).toMatch(/control plane/i);
       return true;
     });
   });

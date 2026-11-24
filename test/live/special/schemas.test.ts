@@ -25,12 +25,14 @@ describe('live special: schema inspection and validation endpoints', () => {
     await expect(kong.schemas.validateEntity('services', { port: -1 })).rejects.toSatisfy(
       (error: unknown) => {
         expect(error).toBeInstanceOf(KongHttpError);
-        const httpError = error as KongHttpError;
-        expect(httpError.status).toBe(400);
-        expect(httpError.kongName).toBe('schema violation');
-        expect(typeof httpError.code).toBe('number');
-        expect(httpError.fields).toBeDefined();
-        expect(httpError.fields?.port).toBeDefined();
+        if (!(error instanceof KongHttpError)) {
+          return false;
+        }
+        expect(error.status).toBe(400);
+        expect(error.kongName).toBe('schema violation');
+        expect(typeof error.code).toBe('number');
+        expect(error.fields).toBeDefined();
+        expect(error.fields?.port).toBeDefined();
         return true;
       },
     );
@@ -47,9 +49,11 @@ describe('live special: schema inspection and validation endpoints', () => {
       kong.schemas.validatePlugin({ name: 'key-auth', config: { unknown_field: true } }),
     ).rejects.toSatisfy((error: unknown) => {
       expect(error).toBeInstanceOf(KongHttpError);
-      const httpError = error as KongHttpError;
-      expect(httpError.status).toBe(400);
-      expect(httpError.kongName).toBe('schema violation');
+      if (!(error instanceof KongHttpError)) {
+        return false;
+      }
+      expect(error.status).toBe(400);
+      expect(error.kongName).toBe('schema violation');
       return true;
     });
   });
@@ -69,9 +73,11 @@ describe('live special: schema inspection and validation endpoints', () => {
       kong.schemas.validateVault({ name: 'env', config: { unknown_field: true } }),
     ).rejects.toSatisfy((error: unknown) => {
       expect(error).toBeInstanceOf(KongHttpError);
-      const httpError = error as KongHttpError;
-      expect(httpError.status).toBe(400);
-      expect(httpError.kongName).toBe('schema violation');
+      if (!(error instanceof KongHttpError)) {
+        return false;
+      }
+      expect(error.status).toBe(400);
+      expect(error.kongName).toBe('schema violation');
       return true;
     });
   });

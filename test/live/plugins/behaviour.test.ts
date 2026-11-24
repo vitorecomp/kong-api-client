@@ -16,6 +16,33 @@ interface EchoBody {
   body: string;
 }
 
+function parseEchoBody(value: unknown): EchoBody {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('method' in value) ||
+    typeof value.method !== 'string' ||
+    !('path' in value) ||
+    typeof value.path !== 'string' ||
+    !('body' in value) ||
+    typeof value.body !== 'string' ||
+    !('headers' in value) ||
+    typeof value.headers !== 'object' ||
+    value.headers === null
+  ) {
+    throw new Error(`Unexpected /echo payload: ${JSON.stringify(value)}`);
+  }
+  const headers: Record<string, string | string[] | undefined> = {};
+  for (const [k, v] of Object.entries(value.headers)) {
+    if (typeof v === 'string') {
+      headers[k] = v;
+    } else if (Array.isArray(v) && v.every((entry) => typeof entry === 'string')) {
+      headers[k] = v;
+    }
+  }
+  return { method: value.method, path: value.path, headers, body: value.body };
+}
+
 describe('live plugins: enable() and proxy behaviour', () => {
   const env = getLiveEnv();
   const kong = liveKong();
@@ -238,10 +265,12 @@ describe('live plugins: enable() and proxy behaviour', () => {
         }),
       ).rejects.toSatisfy((error: unknown) => {
         expect(error).toBeInstanceOf(KongHttpError);
-        const httpError = error as KongHttpError;
-        expect(httpError.status).toBe(400);
-        expect(httpError.kongName).toBe('invalid unique instance_name');
-        expect(httpError.message).toContain(
+        if (!(error instanceof KongHttpError)) {
+          return false;
+        }
+        expect(error.status).toBe(400);
+        expect(error.kongName).toBe('invalid unique instance_name');
+        expect(error.message).toContain(
           'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
         );
         return true;
@@ -255,10 +284,12 @@ describe('live plugins: enable() and proxy behaviour', () => {
         }),
       ).rejects.toSatisfy((error: unknown) => {
         expect(error).toBeInstanceOf(KongHttpError);
-        const httpError = error as KongHttpError;
-        expect(httpError.status).toBe(400);
-        expect(httpError.kongName).toBe('schema violation');
-        expect(String(httpError.fields?.instance_name)).toContain(
+        if (!(error instanceof KongHttpError)) {
+          return false;
+        }
+        expect(error.status).toBe(400);
+        expect(error.kongName).toBe('schema violation');
+        expect(String(error.fields?.instance_name)).toContain(
           'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
         );
         return true;
@@ -312,7 +343,7 @@ describe('live plugins: enable() and proxy behaviour', () => {
         if (res.status !== 200) {
           throw new Error(`Expected baseline 200, got ${res.status}`);
         }
-        return (await res.json()) as EchoBody;
+        return parseEchoBody(await res.json());
       });
       expect(baseline.path).toBe(`/echo/${probe}`);
 
@@ -342,7 +373,7 @@ describe('live plugins: enable() and proxy behaviour', () => {
         if (res.status !== 200) {
           throw new Error(`Expected 200 with valid key, got ${res.status}`);
         }
-        return (await res.json()) as EchoBody;
+        return parseEchoBody(await res.json());
       });
       expect(authed.path).toBe(`/echo/${probe}`);
     } finally {
@@ -445,7 +476,7 @@ describe('live plugins: enable() and proxy behaviour', () => {
         if (res.status !== 200) {
           throw new Error(`Expected baseline 200, got ${res.status}`);
         }
-        return (await res.json()) as EchoBody;
+        return parseEchoBody(await res.json());
       });
       expect(before.headers['x-pre-fn']).toBeUndefined();
 
@@ -463,7 +494,7 @@ describe('live plugins: enable() and proxy behaviour', () => {
         if (res.status !== 200) {
           throw new Error(`Expected 200, got ${res.status}`);
         }
-        const body = (await res.json()) as EchoBody;
+        const body = parseEchoBody(await res.json());
         if (body.headers['x-pre-fn'] !== expectedValue) {
           throw new Error(
             `Waiting for x-pre-fn=${expectedValue}, got ${String(body.headers['x-pre-fn'])}`,
@@ -536,7 +567,7 @@ describe('live plugins: enable() and proxy behaviour', () => {
         if (res.status !== 200) {
           throw new Error(`Expected baseline 200, got ${res.status}`);
         }
-        return (await res.json()) as EchoBody;
+        return parseEchoBody(await res.json());
       });
       expect(before.headers['x-transformed-header']).toBeUndefined();
 
@@ -553,7 +584,7 @@ describe('live plugins: enable() and proxy behaviour', () => {
         if (res.status !== 200) {
           throw new Error(`Expected 200, got ${res.status}`);
         }
-        const body = (await res.json()) as EchoBody;
+        const body = parseEchoBody(await res.json());
         if (body.headers['x-transformed-header'] !== headerVal) {
           throw new Error(
             `Waiting for x-transformed-header=${headerVal}, got ${String(body.headers['x-transformed-header'])}`,
