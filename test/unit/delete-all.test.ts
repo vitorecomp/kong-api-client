@@ -1,8 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { Kong, KongError, type DeleteAllOptions } from '../../src/index.js';
+import { runDeleteAll } from '../../src/apply/delete-all.js';
+import {
+  Collection,
+  Kong,
+  KongError,
+  KongResources,
+  Transport,
+  type DeleteAllOptions,
+} from '../../src/index.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
 
 describe('Kong.deleteAll unit tests', () => {
+  it('covers every top-level Collection property on KongResources', async () => {
+    const fake = createFakeFetch();
+    const resources = new KongResources(
+      new Transport({ adminUrl: 'http://localhost:8001', fetch: fake.fetch }),
+    );
+
+    const collectionProps = Object.entries(resources)
+      .filter(([, value]) => value instanceof Collection)
+      .map(([name]) => name)
+      .sort();
+
+    expect(collectionProps.length).toBeGreaterThan(0);
+    for (let i = 0; i < collectionProps.length; i += 1) {
+      fake.json({ data: [], next: null });
+    }
+
+    const result = await runDeleteAll(resources, { confirm: 'delete-everything' });
+    expect(Object.keys(result.deleted).sort()).toEqual(collectionProps);
+  });
   it('throws KongError before making any request when confirmation is missing or wrong', async () => {
     const fake = createFakeFetch();
     const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });

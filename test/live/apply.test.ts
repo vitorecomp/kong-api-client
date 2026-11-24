@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { expandServiceUrl } from '../../src/apply/url.js';
-import type { ApplyConfig } from '../../src/index.js';
+import { expandServiceInput, expandServiceUrl } from '../../src/apply/url.js';
+import type { ApplyConfig, ServiceInput } from '../../src/index.js';
 import { deleteIgnoringNotFound } from '../support/crud.js';
+import { captureHttpError } from '../support/errors.js';
 import { TLS_FIXTURES } from '../support/fixtures/tls/index.js';
-import { liveKong, unique } from '../support/live.js';
+import { getLiveEnv, liveKong, unique } from '../support/live.js';
 
 function createCountingKong() {
   const methods: string[] = [];
@@ -512,37 +513,198 @@ describe('Kong.apply live tests', () => {
     }
   });
 
-  it('expands all five service URL shapes identically to what Kong stores', async () => {
+  it('expands every service URL shape identically to what Kong stores', async () => {
     const kong = liveKong();
-    const urls = [
-      'http://example.com',
-      'http://example.com/',
-      'http://example.com/v1/api',
-      'http://example.com:8080/api',
-      'https://example.com',
+    const { target } = getLiveEnv();
+    const cases: Array<ServiceInput & { url: string }> = [
+      { url: 'http://example.com' },
+      { url: 'http://example.com/' },
+      { url: 'https://example.com' },
+      { url: 'grpc://example.com' },
+      { url: 'grpcs://example.com' },
+      { url: 'tcp://example.com' },
+      { url: 'tls://example.com' },
+      { url: 'udp://example.com' },
+      { url: 'tcp://example.com:9000' },
+      { url: 'http://example.com/a/../b' },
+      { url: 'http://example.com/a%20b' },
+      { url: 'http://example.com/p?x=1' },
+      { url: 'http://example.com/p#frag' },
+      { url: 'http://EXAMPLE.com' },
+      { url: 'http://[::1]:8080/x' },
+      { url: 'http://user:pw@example.com/x' },
+      { url: 'http://a.example.com:81/x', host: 'b.example.com' },
+      {
+        url: 'http://a.example.com:81/x',
+        protocol: 'https',
+        port: 99,
+        path: '/y',
+      },
     ];
+    if (target === 'ee-3.14') {
+      cases.push({ url: 'ws://example.com' }, { url: 'wss://example.com' });
+    }
     const createdIds: string[] = [];
 
     try {
-      for (const url of urls) {
+      for (const input of cases) {
         const created = await kong.services.create({
           name: unique('url-check'),
-          url,
+          ...input,
         });
         createdIds.push(created.id);
 
-        const expected = expandServiceUrl(url);
+        const expandedInput = expandServiceInput(input);
+        const expected = expandServiceUrl(input.url);
+        expect(expected).toBeDefined();
         expect({
           protocol: created.protocol,
           host: created.host,
           port: created.port,
           path: created.path,
         }).toEqual(expected);
+        expect({
+          protocol: expandedInput.protocol,
+          host: expandedInput.host,
+          port: expandedInput.port,
+          path: expandedInput.path,
+        }).toEqual(expected);
+      }
+
+      if (target === 'oss-3.9') {
+        for (const wsUrl of ['ws://example.com', 'wss://example.com']) {
+          const err = await captureHttpError(
+            kong.services.create({ name: unique('url-ws'), url: wsUrl }),
+          );
+          expect(err.status).toBe(400);
+        }
+      }
+
+      // Invalid URLs pass through to Kong and receive 400
+      for (const invalidUrl of [
+        'HTTP://example.com/x',
+        'example.com/x',
+        'http://example.com:abc/x',
+      ]) {
+        const payload = expandServiceInput({ name: unique('url-bad'), url: invalidUrl });
+        const err = await captureHttpError(kong.services.create(payload));
+        expect(err.status).toBe(400);
       }
     } finally {
       for (const id of createdIds) {
         await deleteIgnoringNotFound(() => kong.services.delete(id));
       }
+    }
+  });
+
+  it('normalizes portless, hostname, and IPv6 target addresses so re-apply is unchanged with zero writes', async () => {
+    const { kong, resetCounts, writeCount } = createCountingKong();
+    const tag = unique('apply-tgt-norm');
+    const upstreamName = `${unique('tgt-norm-up')}.example.invalid`;
+
+    const config: ApplyConfig = {
+      upstreams: [{ name: upstreamName }],
+      targets: [
+        { upstream: upstreamName, target: '10.0.0.5', weight: 100 },
+        { upstream: upstreamName, target: 'example.com', weight: 100 },
+        { upstream: upstreamName, target: '::1', weight: 100 },
+        { upstream: upstreamName, target: '[2001:DB8::1]:81', weight: 50 },
+      ],
+    };
+
+    try {
+      const first = await kong.apply(config, { tag });
+      expect(first.summary).toEqual({ create: 5, update: 0, unchanged: 0, delete: 0 });
+
+      resetCounts();
+      const second = await kong.apply(config, { tag, prune: true });
+      expect(second.summary).toEqual({ create: 0, update: 0, unchanged: 5, delete: 0 });
+      expect(second.changes.every((c) => c.action === 'unchanged')).toBe(true);
+      expect(writeCount()).toBe(0);
+    } finally {
+      await kong.apply({}, { prune: true, tag });
+    }
+  });
+
+  it('compares maps whole so removing a key from a map updates Kong and removes the key', async () => {
+    const { kong, resetCounts, writeCount } = createCountingKong();
+    const tag = unique('apply-map');
+    const serviceName = unique('map-svc');
+    const routeName = unique('map-rt');
+    const pluginInstance = unique('map-http-log');
+    const routePath = `/${unique('map-p')}`;
+
+    const initialConfig: ApplyConfig<['http-log']> = {
+      services: [{ name: serviceName, host: 'upstream', port: 8080 }],
+      routes: [
+        {
+          name: routeName,
+          service: { name: serviceName },
+          paths: [routePath],
+          protocols: ['http', 'https'],
+          headers: { 'x-keep': ['yes'], 'x-drop': ['gone'] },
+        },
+      ],
+      plugins: [
+        {
+          name: 'http-log',
+          instance_name: pluginInstance,
+          service: { name: serviceName },
+          config: {
+            http_endpoint: 'https://logs.example.com/ingest',
+            headers: { 'x-a': '1', 'x-b': '2' },
+          },
+        },
+      ],
+    };
+
+    const reducedConfig: ApplyConfig<['http-log']> = {
+      services: [{ name: serviceName, host: 'upstream', port: 8080 }],
+      routes: [
+        {
+          name: routeName,
+          service: { name: serviceName },
+          paths: [routePath],
+          protocols: ['http', 'https'],
+          headers: { 'x-keep': ['yes'] },
+        },
+      ],
+      plugins: [
+        {
+          name: 'http-log',
+          instance_name: pluginInstance,
+          service: { name: serviceName },
+          config: {
+            http_endpoint: 'https://logs.example.com/ingest',
+            headers: { 'x-a': '1' },
+          },
+        },
+      ],
+    };
+
+    try {
+      const first = await kong.apply(initialConfig, { tag });
+      expect(first.summary).toEqual({ create: 3, update: 0, unchanged: 0, delete: 0 });
+
+      const updated = await kong.apply(reducedConfig, { tag });
+      expect(updated.changes).toEqual([
+        { type: 'services', key: serviceName, action: 'unchanged' },
+        { type: 'routes', key: routeName, action: 'update', fields: ['headers'] },
+        { type: 'plugins', key: pluginInstance, action: 'update', fields: ['config'] },
+      ]);
+
+      const freshRoute = await kong.routes.get(routeName);
+      expect(freshRoute.headers).toEqual({ 'x-keep': ['yes'] });
+
+      const freshPlugin = await kong.plugins.get(pluginInstance);
+      expect(Reflect.get(freshPlugin.config, 'headers')).toEqual({ 'x-a': '1' });
+
+      resetCounts();
+      const third = await kong.apply(reducedConfig, { tag });
+      expect(third.summary).toEqual({ create: 0, update: 0, unchanged: 3, delete: 0 });
+      expect(writeCount()).toBe(0);
+    } finally {
+      await kong.apply({}, { prune: true, tag });
     }
   });
 

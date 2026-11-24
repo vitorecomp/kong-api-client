@@ -887,6 +887,172 @@ describe('Kong.apply unit tests', () => {
     expect(err.cause).toBeInstanceOf(KongHttpError);
   });
 
+  it('normalizes declared target addresses during matching, diffing, and pruning', async () => {
+    const fake = createFakeFetch()
+      // GET upstream u1 -> exists
+      .json({ id: 'up-1', name: 'u1', tags: [MANAGED] })
+      // GET targets on u1 -> Kong stores canonical host:8000 / expanded IPv6
+      .json({
+        data: [
+          { id: 't1', target: '10.0.0.5:8000', weight: 100, tags: [MANAGED] },
+          { id: 't2', target: 'Example.COM:8000', weight: 100, tags: [MANAGED] },
+          {
+            id: 't3',
+            target: '[0000:0000:0000:0000:0000:0000:0000:0001]:8000',
+            weight: 100,
+            tags: [MANAGED],
+          },
+          {
+            id: 't4',
+            target: '[2001:0db8:0000:0000:0000:0000:0000:0001]:81',
+            weight: 50,
+            tags: [MANAGED],
+          },
+          { id: 't-extra', target: '10.0.0.9:8000', weight: 100, tags: [MANAGED] },
+        ],
+        next: null,
+      })
+      // Prune lists: plugins, consumers, routes, services -> empty
+      .json({ data: [], next: null })
+      .json({ data: [], next: null })
+      .json({ data: [], next: null })
+      .json({ data: [], next: null })
+      // Prune targets on u1 -> returns all 5; only t-extra should be deleted
+      .json({
+        data: [
+          { id: 't1', target: '10.0.0.5:8000', weight: 100, tags: [MANAGED] },
+          { id: 't2', target: 'Example.COM:8000', weight: 100, tags: [MANAGED] },
+          {
+            id: 't3',
+            target: '[0000:0000:0000:0000:0000:0000:0000:0001]:8000',
+            weight: 100,
+            tags: [MANAGED],
+          },
+          {
+            id: 't4',
+            target: '[2001:0db8:0000:0000:0000:0000:0000:0001]:81',
+            weight: 50,
+            tags: [MANAGED],
+          },
+          { id: 't-extra', target: '10.0.0.9:8000', weight: 100, tags: [MANAGED] },
+        ],
+        next: null,
+      })
+      .empty(204)
+      // Prune upstreams, vaults, snis, ca_certificates, certificates -> empty/kept
+      .json({ data: [{ id: 'up-1', name: 'u1', tags: [MANAGED] }], next: null })
+      .json({ data: [], next: null })
+      .json({ data: [], next: null })
+      .json({ data: [], next: null })
+      .json({ data: [], next: null });
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const result = await kong.apply(
+      {
+        upstreams: [{ name: 'u1' }],
+        targets: [
+          { upstream: 'u1', target: '10.0.0.5', weight: 100 },
+          { upstream: 'u1', target: 'Example.COM', weight: 100 },
+          { upstream: 'u1', target: '::1', weight: 100 },
+          { upstream: 'u1', target: '[2001:DB8::1]:81', weight: 50 },
+        ],
+      },
+      { prune: true },
+    );
+
+    expect(result.summary).toEqual({ create: 0, update: 0, unchanged: 5, delete: 1 });
+    expect(result.changes).toEqual([
+      { type: 'upstreams', key: 'u1', action: 'unchanged' },
+      { type: 'targets', key: 'u1/10.0.0.5', action: 'unchanged' },
+      { type: 'targets', key: 'u1/Example.COM', action: 'unchanged' },
+      { type: 'targets', key: 'u1/::1', action: 'unchanged' },
+      { type: 'targets', key: 'u1/[2001:DB8::1]:81', action: 'unchanged' },
+      { type: 'targets', key: 'u1/10.0.0.9:8000', action: 'delete' },
+    ]);
+    expect(fake.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+    expect(new URL(fake.requests.find((r) => r.method === 'DELETE')!.url).pathname).toBe(
+      '/upstreams/u1/targets/t-extra',
+    );
+  });
+
+  it('compares maps whole via mapFieldsMap and sends PATCH when a map key is removed', async () => {
+    const fake = createFakeFetch()
+      .json({
+        id: 'p-log',
+        name: 'http-log',
+        instance_name: 'hl-1',
+        config: {
+          http_endpoint: 'https://logs.example.com',
+          headers: { 'x-keep': '1', 'x-remove': '2' },
+        },
+        tags: [MANAGED],
+      })
+      .json({
+        id: 'p-log',
+        name: 'http-log',
+        instance_name: 'hl-1',
+        config: {
+          http_endpoint: 'https://logs.example.com',
+          headers: { 'x-keep': '1' },
+        },
+        tags: [MANAGED],
+      });
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const result = await runApply(
+      kong,
+      {
+        plugins: [
+          {
+            name: 'http-log',
+            instance_name: 'hl-1',
+            config: {
+              http_endpoint: 'https://logs.example.com',
+              headers: { 'x-keep': '1' },
+            },
+          },
+        ],
+      },
+      {},
+      undefined,
+      { 'plugin:http-log': ['config.headers'] },
+    );
+
+    expect(result.changes).toEqual([
+      { type: 'plugins', key: 'hl-1', action: 'update', fields: ['config'] },
+    ]);
+    expect(fake.requests[1]!.method).toBe('PATCH');
+    expect(fake.requests[1]!.json).toEqual({
+      config: { http_endpoint: 'https://logs.example.com', headers: { 'x-keep': '1' } },
+    });
+  });
+
+  it('passes unsplittable service url untouched so Kong answers with its own error', async () => {
+    const fake = createFakeFetch()
+      .json({ message: 'Not found' }, 404)
+      .json(
+        {
+          message: 'schema violation (host: required field missing)',
+          name: 'schema violation',
+          code: 2,
+          fields: { host: 'required field missing' },
+        },
+        400,
+      );
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const err = await captureApplyError(
+      kong.apply({ services: [{ name: 'bad-url', url: 'example.com/x' }] }),
+    );
+    expect(err.failed).toEqual({ type: 'services', key: 'bad-url', action: 'create' });
+    expect(err.cause).toBeInstanceOf(KongHttpError);
+    expect(fake.requests[1]!.json).toEqual({
+      name: 'bad-url',
+      url: 'example.com/x',
+      tags: [MANAGED],
+    });
+  });
+
   it('enforces typed plugin configs on inline apply() calls and accepts ApplyConfig variables', () => {
     const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: createFakeFetch().fetch });
 
