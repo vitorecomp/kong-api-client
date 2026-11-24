@@ -168,6 +168,7 @@ Fields or enum values specific to one target are documented in the generated JSD
 ## Next steps
 
 - [Resources](./resources.md) — collections, nested resources, singletons, pagination, and tag filters
+- [Plugins](./plugins.md) — idempotent `kong.plugins.enable()`, scopes, adoption, `findOnScope`, and `PLUGINS` metadata
 - [Admin Endpoints](./admin-endpoints.md) — node status, schemas, tags, cache, DB-less config, log levels, clustering, ACME, proxy-cache, and upstream health
 - [AI Gateway](./ai.md) — `kong.ai.llmRoute()` and typed helpers for Kong's six AI plugins
 - [Endpoint Coverage](./endpoints.md) — every Admin API endpoint and the call that serves it

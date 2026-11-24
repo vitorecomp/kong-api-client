@@ -253,4 +253,4 @@ const custom = await kong.plugins.create({
 console.log(custom.id);
 ```
 
-See the [Plugin Reference](./plugins/index.md) for all 45 first-class plugins and their config fields.
+See the [Plugins guide](./plugins.md) for `enable()`, scopes, and `PLUGINS` metadata, or the [Plugin Reference](./plugins/index.md) for all 45 first-class plugins and their config fields.
