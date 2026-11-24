@@ -75,11 +75,15 @@ describe('2.x regression tests (live)', () => {
       serviceId = service.id;
       expect(service.host).toBe('upstream');
 
+      const expectedHeaders = { 'x-regression-4': [unique('hdr')] };
       const route = await kong.routes.create({
-        headers: { 'x-regression-4': [unique('hdr')] },
+        headers: expectedHeaders,
       });
       routeId = route.id;
-      expect(route.headers).toBeTruthy();
+      expect(route.headers).toEqual(expectedHeaders);
+
+      const fetchedRoute = await kong.routes.get(route.id);
+      expect(fetchedRoute.headers).toEqual(expectedHeaders);
     } finally {
       if (routeId) {
         const id = routeId;
