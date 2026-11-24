@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generates TypeScript types and metadata from recorded Kong Admin API schemas.
+ * Generates TypeScript types, metadata, and resource classes from recorded Kong Admin API schemas.
  *
  * Usage:
  *   node scripts/generate.mjs          # write generated files
@@ -104,13 +104,20 @@ function formatJsDoc(lines, indent = '') {
   return `${indent}/**\n${body}\n${indent} */\n`;
 }
 
+function capitalize(str) {
+  return str ? str[0].toUpperCase() + str.slice(1) : '';
+}
+
+function lowerCamel(str) {
+  return str ? str[0].toLowerCase() + str.slice(1) : '';
+}
+
 function pluginConfigInterfaceName(pluginName) {
-  return (
-    pluginName
-      .split('-')
-      .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
-      .join('') + 'Config'
-  );
+  return pluginName.split('-').map(capitalize).join('') + 'Config';
+}
+
+function resourceClassName(resourceKey) {
+  return `${capitalize(resourceKey)}Resource`;
 }
 
 function fieldsArrayToMap(fieldsList) {
@@ -312,7 +319,17 @@ function buildFieldJsDocLines(def39, def314, options = {}) {
   return lines;
 }
 
-function renderSingleType(def39, def314, mode, insideSingleTarget) {
+function renderForeignAcceptedType(reference, entityContext) {
+  const variants = ['{ id: string }'];
+  if (reference === 'consumers') {
+    variants.push('{ username: string }');
+  } else if (reference && entityContext.uniqueNameEntities.has(reference)) {
+    variants.push('{ name: string }');
+  }
+  return variants.join(' | ');
+}
+
+function renderSingleType(def39, def314, mode, insideSingleTarget, entityContext) {
   const sole = def39 ?? def314;
   const kongType = sole.type;
 
@@ -341,7 +358,7 @@ function renderSingleType(def39, def314, mode, insideSingleTarget) {
       if (!elem39 && !elem314) {
         return 'Array<unknown>';
       }
-      const elemType = renderType(elem39, elem314, mode, insideSingleTarget);
+      const elemType = renderType(elem39, elem314, mode, insideSingleTarget, entityContext);
       return `Array<${elemType}>`;
     }
     case 'map': {
@@ -350,7 +367,7 @@ function renderSingleType(def39, def314, mode, insideSingleTarget) {
       if (!val39 && !val314) {
         return 'Record<string, unknown>';
       }
-      const valType = renderType(val39, val314, mode, insideSingleTarget);
+      const valType = renderType(val39, val314, mode, insideSingleTarget, entityContext);
       return `Record<string, ${valType}>`;
     }
     case 'foreign': {
@@ -358,10 +375,7 @@ function renderSingleType(def39, def314, mode, insideSingleTarget) {
         return '{ id: string }';
       }
       const ref = def39?.reference ?? def314?.reference;
-      if (ref === 'consumers') {
-        return '{ id: string } | { username: string }';
-      }
-      return '{ id: string } | { name: string }';
+      return renderForeignAcceptedType(ref, entityContext);
     }
     case 'json':
       return 'unknown';
@@ -369,7 +383,7 @@ function renderSingleType(def39, def314, mode, insideSingleTarget) {
       if (isAbstractOrEmptyRecord(def39) && isAbstractOrEmptyRecord(def314)) {
         return 'Record<string, unknown>';
       }
-      const body = renderRecordMembers(def39, def314, mode, insideSingleTarget);
+      const body = renderRecordMembers(def39, def314, mode, insideSingleTarget, entityContext);
       return `{\n${body}}`;
     }
     default:
@@ -377,15 +391,15 @@ function renderSingleType(def39, def314, mode, insideSingleTarget) {
   }
 }
 
-function renderType(def39, def314, mode, insideSingleTarget) {
+function renderType(def39, def314, mode, insideSingleTarget, entityContext) {
   const type39 = def39?.type;
   const type314 = def314?.type;
   if (type39 && type314 && type39 !== type314) {
-    const t39 = renderSingleType(def39, undefined, mode, true);
-    const t314 = renderSingleType(undefined, def314, mode, true);
+    const t39 = renderSingleType(def39, undefined, mode, true, entityContext);
+    const t314 = renderSingleType(undefined, def314, mode, true, entityContext);
     return t39 === t314 ? t39 : `${t39} | ${t314}`;
   }
-  return renderSingleType(def39, def314, mode, insideSingleTarget);
+  return renderSingleType(def39, def314, mode, insideSingleTarget, entityContext);
 }
 
 function withNullable(tsType) {
@@ -395,7 +409,7 @@ function withNullable(tsType) {
   return `${tsType} | null`;
 }
 
-function renderRecordMembers(rec39, rec314, mode, insideSingleTarget, options = {}) {
+function renderRecordMembers(rec39, rec314, mode, insideSingleTarget, entityContext, options = {}) {
   const { entityName = undefined, isTopLevelEntity = false } = options;
   const overrides =
     isTopLevelEntity && mode === 'accepted' ? ENTITY_INPUT_OVERRIDES[entityName] : undefined;
@@ -434,7 +448,7 @@ function renderRecordMembers(rec39, rec314, mode, insideSingleTarget, options = 
       continue;
     }
 
-    const tsType = renderType(def39, def314, mode, fieldSingleTarget);
+    const tsType = renderType(def39, def314, mode, fieldSingleTarget, entityContext);
 
     if (mode === 'returned') {
       const onlyInOneTarget = !parentSingleTarget && (def39 === undefined || def314 === undefined);
@@ -474,7 +488,7 @@ function renderRecordMembers(rec39, rec314, mode, insideSingleTarget, options = 
       suppressTargetNote: parentSingleTarget,
     });
     const jsdoc = formatJsDoc(jsdocLines);
-    const tsType = renderType(def39, def314, mode, fieldSingleTarget);
+    const tsType = renderType(def39, def314, mode, fieldSingleTarget, entityContext);
     lines.push(`${jsdoc}${formatPropName(name)}?: ${withNullable(tsType)};`);
   }
 
@@ -504,6 +518,45 @@ async function listJsonNames(dirPath) {
     .sort();
 }
 
+async function loadEntityContext(resourcesJson) {
+  const dir39 = path.join(REPO_ROOT, 'schemas', TARGET_39, 'entities');
+  const dir314 = path.join(REPO_ROOT, 'schemas', TARGET_314, 'entities');
+
+  const entityNames = new Set([
+    ...(await listJsonNames(dir39)),
+    ...(await listJsonNames(dir314)),
+    ...Object.values(resourcesJson.resources).map((r) => r.entity),
+  ]);
+
+  const schemas39 = new Map();
+  const schemas314 = new Map();
+  const uniqueNameEntities = new Set();
+
+  for (const entity of [...entityNames].sort()) {
+    const s39 = await readJsonIfExists(path.join(dir39, `${entity}.json`));
+    const s314 = await readJsonIfExists(path.join(dir314, `${entity}.json`));
+    if (s39) {
+      schemas39.set(entity, s39);
+    }
+    if (s314) {
+      schemas314.set(entity, s314);
+    }
+    if (!s39 && !s314) {
+      continue;
+    }
+
+    const name39 = s39 ? fieldsArrayToMap(s39.fields).get('name') : undefined;
+    const name314 = s314 ? fieldsArrayToMap(s314.fields).get('name') : undefined;
+    const uniqueIn39 = !s39 || name39?.unique === true;
+    const uniqueIn314 = !s314 || name314?.unique === true;
+    if (uniqueIn39 && uniqueIn314) {
+      uniqueNameEntities.add(entity);
+    }
+  }
+
+  return { schemas39, schemas314, uniqueNameEntities };
+}
+
 function extractPluginScopes(schema39, schema314) {
   const fields39 = fieldsArrayToMap(schema39?.fields);
   const fields314 = fieldsArrayToMap(schema314?.fields);
@@ -530,7 +583,21 @@ function extractPluginProtocols(schema39, schema314) {
   return merged ? merged.values : [];
 }
 
-async function generatePluginsSource() {
+function findForeignFieldsReferencing(childEntity, parentEntity, entityContext) {
+  const s39 = entityContext.schemas39.get(childEntity);
+  const s314 = entityContext.schemas314.get(childEntity);
+  const merged = mergeFieldMaps(s39?.fields, s314?.fields);
+  const matches = [];
+  for (const { name, def39, def314 } of merged) {
+    const def = def39 ?? def314;
+    if (def?.type === 'foreign' && def.reference === parentEntity) {
+      matches.push(name);
+    }
+  }
+  return matches;
+}
+
+async function generatePluginsSource(entityContext) {
   const categoriesJson = await readJson(path.join(REPO_ROOT, 'schemas', 'plugin-categories.json'));
   const dir39 = path.join(REPO_ROOT, 'schemas', TARGET_39, 'plugins');
   const dir314 = path.join(REPO_ROOT, 'schemas', TARGET_314, 'plugins');
@@ -555,7 +622,7 @@ async function generatePluginsSource() {
     }
 
     const ifaceName = pluginConfigInterfaceName(pluginName);
-    const members = renderRecordMembers(config39, config314, 'accepted', false);
+    const members = renderRecordMembers(config39, config314, 'accepted', false, entityContext);
     const ifaceDoc = formatJsDoc([
       `Configuration for the \`${pluginName}\` (${meta.title}) plugin.`,
     ]);
@@ -625,17 +692,13 @@ async function generatePluginsSource() {
   return chunks.join('\n');
 }
 
-async function generateEntitiesSource() {
-  const resourcesJson = await readJson(path.join(REPO_ROOT, 'schemas', 'resources.json'));
-  const dir39 = path.join(REPO_ROOT, 'schemas', TARGET_39, 'entities');
-  const dir314 = path.join(REPO_ROOT, 'schemas', TARGET_314, 'entities');
-
+function generateEntitiesSource(resourcesJson, entityContext) {
   const chunks = [GENERATED_BANNER, "import type { ConfigOf } from './plugins.js';\n"];
 
   for (const resource of Object.values(resourcesJson.resources)) {
     const { entity, type: typeName } = resource;
-    const schema39 = await readJsonIfExists(path.join(dir39, `${entity}.json`));
-    const schema314 = await readJsonIfExists(path.join(dir314, `${entity}.json`));
+    const schema39 = entityContext.schemas39.get(entity);
+    const schema314 = entityContext.schemas314.get(entity);
     if (!schema39 && !schema314) {
       throw new Error(`Missing recorded entity schema for "${entity}"`);
     }
@@ -643,19 +706,33 @@ async function generateEntitiesSource() {
     const isPlugin = entity === 'plugins';
     const genericClause = isPlugin ? '<N extends string = string>' : '';
 
-    const returnedMembers = renderRecordMembers(schema39, schema314, 'returned', false, {
-      entityName: entity,
-      isTopLevelEntity: true,
-    });
+    const returnedMembers = renderRecordMembers(
+      schema39,
+      schema314,
+      'returned',
+      false,
+      entityContext,
+      {
+        entityName: entity,
+        isTopLevelEntity: true,
+      },
+    );
     const returnedDoc = formatJsDoc([`Kong \`${entity}\` entity returned by the Admin API.`]);
     chunks.push(
       `${returnedDoc}export interface ${typeName}${genericClause} {\n${returnedMembers}}\n`,
     );
 
-    const acceptedMembers = renderRecordMembers(schema39, schema314, 'accepted', false, {
-      entityName: entity,
-      isTopLevelEntity: true,
-    });
+    const acceptedMembers = renderRecordMembers(
+      schema39,
+      schema314,
+      'accepted',
+      false,
+      entityContext,
+      {
+        entityName: entity,
+        isTopLevelEntity: true,
+      },
+    );
     const acceptedDoc = formatJsDoc([
       `Input payload accepted by Kong when creating or updating a \`${entity}\` entity.`,
     ]);
@@ -663,6 +740,176 @@ async function generateEntitiesSource() {
       `${acceptedDoc}export interface ${typeName}Input${genericClause} {\n${acceptedMembers}}\n`,
     );
   }
+
+  return chunks.join('\n');
+}
+
+function generateResourcesSource(resourcesJson, entityContext) {
+  const resources = resourcesJson.resources;
+  const importedEntityTypes = new Set();
+  const customClassImports = new Map();
+  let usesCollection = false;
+  let usesSingleton = false;
+  let usesSegment = false;
+
+  const templates = [];
+  const classBlocks = [];
+  const kongResourcesProps = [];
+  const kongResourcesInits = [];
+
+  function registerCustomClass(collectionClass) {
+    let names = customClassImports.get(collectionClass.module);
+    if (!names) {
+      names = new Set();
+      customClassImports.set(collectionClass.module, names);
+    }
+    names.add(collectionClass.name);
+  }
+
+  for (const [resourceKey, def] of Object.entries(resources)) {
+    if (def.topLevel === false) {
+      continue;
+    }
+
+    templates.push(`/${def.path}`, `/${def.path}/{}`);
+
+    const className = resourceClassName(resourceKey);
+    const paramName = lowerCamel(def.type);
+
+    let extendsClause;
+    if (def.collectionClass) {
+      registerCustomClass(def.collectionClass);
+      extendsClause = def.collectionClass.name;
+    } else {
+      usesCollection = true;
+      importedEntityTypes.add(def.type);
+      importedEntityTypes.add(`${def.type}Input`);
+      extendsClause = `Collection<${def.type}, ${def.type}Input>`;
+    }
+
+    const methods = [];
+
+    for (const [methodName, nested] of Object.entries(def.nested ?? {})) {
+      const child = resources[nested.resource];
+      if (!child) {
+        throw new Error(`Unknown nested resource "${nested.resource}" on "${resourceKey}"`);
+      }
+      templates.push(`/${def.path}/{}/${nested.path}`, `/${def.path}/{}/${nested.path}/{}`);
+      usesSegment = true;
+
+      const routeTemplate = `/${def.path}/{${paramName}}/${nested.path}`;
+      const pathExpr = `\`/${def.path}/\${segment(${paramName})}/${nested.path}\``;
+      const doc = formatJsDoc([`Nested \`${nested.path}\` collection: \`${routeTemplate}\`.`]);
+
+      if (child.collectionClass) {
+        registerCustomClass(child.collectionClass);
+        methods.push(
+          `${doc}${methodName}(${paramName}: string): ${child.collectionClass.name} {\n` +
+            `return new ${child.collectionClass.name}(this.transport, ${pathExpr});\n` +
+            `}`,
+        );
+      } else {
+        usesCollection = true;
+        importedEntityTypes.add(child.type);
+        importedEntityTypes.add(`${child.type}Input`);
+        const foreignKeys = findForeignFieldsReferencing(child.entity, def.entity, entityContext);
+        const inputType =
+          foreignKeys.length > 0
+            ? `NestedInput<${child.type}Input, ${foreignKeys.map(formatLiteral).join(' | ')}>`
+            : `${child.type}Input`;
+        methods.push(
+          `${doc}${methodName}(${paramName}: string): Collection<${child.type}, ${inputType}> {\n` +
+            `return new Collection<${child.type}, ${inputType}>(this.transport, ${pathExpr});\n` +
+            `}`,
+        );
+      }
+    }
+
+    for (const [methodName, single] of Object.entries(def.single ?? {})) {
+      const target = resources[single.resource];
+      if (!target) {
+        throw new Error(`Unknown single resource "${single.resource}" on "${resourceKey}"`);
+      }
+      templates.push(`/${def.path}/{}/${single.path}`);
+      usesSingleton = true;
+      usesSegment = true;
+      importedEntityTypes.add(target.type);
+      importedEntityTypes.add(`${target.type}Input`);
+
+      const routeTemplate = `/${def.path}/{${paramName}}/${single.path}`;
+      const pathExpr = `\`/${def.path}/\${segment(${paramName})}/${single.path}\``;
+      const doc = formatJsDoc([`Related \`${single.path}\` singleton: \`${routeTemplate}\`.`]);
+      methods.push(
+        `${doc}${methodName}(${paramName}: string): Singleton<${target.type}, ${target.type}Input> {\n` +
+          `return new Singleton<${target.type}, ${target.type}Input>(this.transport, ${pathExpr});\n` +
+          `}`,
+      );
+    }
+
+    const classDoc = formatJsDoc([`Admin API resource for \`/${def.path}\`.`]);
+    const ctorDoc = formatJsDoc([`Creates the \`${className}\` bound to the given transport.`]);
+    const bodyLines = [
+      `${ctorDoc}constructor(transport: Transport) {\nsuper(transport, ${formatLiteral(`/${def.path}`)});\n}`,
+      ...methods,
+    ];
+    classBlocks.push(
+      `${classDoc}export class ${className} extends ${extendsClause} {\n${bodyLines.join('\n\n')}\n}\n`,
+    );
+
+    kongResourcesProps.push(
+      `${formatJsDoc([`Resource endpoints under \`/${def.path}\`.`])}readonly ${resourceKey}: ${className};`,
+    );
+    kongResourcesInits.push(`this.${resourceKey} = new ${className}(transport);`);
+  }
+
+  const importLines = [];
+  for (const mod of [...customClassImports.keys()].sort()) {
+    const names = [...customClassImports.get(mod)].sort();
+    importLines.push(`import { ${names.join(', ')} } from ${formatLiteral(mod)};`);
+  }
+  const resourceImports = [];
+  if (usesCollection) {
+    resourceImports.push('Collection');
+  }
+  if (usesSingleton) {
+    resourceImports.push('Singleton');
+  }
+  if (resourceImports.length > 0) {
+    importLines.push(`import { ${resourceImports.join(', ')} } from '../resource.js';`);
+  }
+  if (usesSegment) {
+    importLines.push("import { segment, type Transport } from '../transport.js';");
+  } else {
+    importLines.push("import type { Transport } from '../transport.js';");
+  }
+  if (importedEntityTypes.size > 0) {
+    const sortedTypes = [...importedEntityTypes].sort();
+    importLines.push(`import type {\n${sortedTypes.join(',\n')},\n} from './entities.js';`);
+  }
+
+  const chunks = [
+    GENERATED_BANNER,
+    `${importLines.join('\n')}\n`,
+    formatJsDoc([
+      'Makes foreign-key fields referencing the parent resource optional on nested collection inputs.',
+    ]) + 'export type NestedInput<I, K extends keyof I> = Omit<I, K> & Partial<Pick<I, K>>;\n',
+    ...classBlocks,
+    formatJsDoc(['Base class exposing all top-level Kong Admin API resource collections.']) +
+      'export class KongResources {\n' +
+      '/** HTTP transport used by resource collections. */\n' +
+      'protected readonly transport: Transport;\n' +
+      `${kongResourcesProps.join('\n')}\n\n` +
+      '/** Creates all top-level resource collections bound to the given transport. */\n' +
+      'constructor(transport: Transport) {\n' +
+      'this.transport = transport;\n' +
+      `${kongResourcesInits.join('\n')}\n` +
+      '}\n' +
+      '}\n',
+    formatJsDoc([
+      'Regular Admin API path templates served by the generated resource classes, with path parameters written as `{}`.',
+    ]) +
+      `export const RESOURCE_TEMPLATES: readonly string[] = [\n${templates.map(formatLiteral).join(',\n')},\n];\n`,
+  ];
 
   return chunks.join('\n');
 }
@@ -676,15 +923,21 @@ async function main() {
   }
 
   const prettierConfig = await readJson(path.join(REPO_ROOT, '.prettierrc.json'));
+  const resourcesJson = await readJson(path.join(REPO_ROOT, 'schemas', 'resources.json'));
+  const entityContext = await loadEntityContext(resourcesJson);
 
   const outputs = [
     {
       relPath: 'src/generated/plugins.ts',
-      raw: await generatePluginsSource(),
+      raw: await generatePluginsSource(entityContext),
     },
     {
       relPath: 'src/generated/entities.ts',
-      raw: await generateEntitiesSource(),
+      raw: generateEntitiesSource(resourcesJson, entityContext),
+    },
+    {
+      relPath: 'src/generated/resources.ts',
+      raw: generateResourcesSource(resourcesJson, entityContext),
     },
   ];
 

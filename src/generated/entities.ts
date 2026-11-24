@@ -116,7 +116,7 @@ export interface ServiceInput {
   /** A set of strings representing tags. */
   tags?: Array<string> | null;
   /** Certificate to be used as client certificate while TLS handshaking to the upstream server. */
-  client_certificate?: { id: string } | { name: string } | null;
+  client_certificate?: { id: string } | null;
   /** Whether to enable verification of upstream server TLS certificate. If not set, the global level config `proxy_ssl_verify` will be used. */
   tls_verify?: boolean | null;
   /** Maximum depth of chain while verifying Upstream server's TLS certificate. */
@@ -422,7 +422,7 @@ export interface PluginInput<N extends string = string> {
   /** A set of strings representing tags. */
   tags?: Array<string> | null;
   /** Kong Gateway 3.14 only. */
-  consumer_group?: { id: string } | { name: string } | null;
+  consumer_group?: { id: string } | null;
   /** Kong Gateway 3.14 only. */
   condition?: string | null;
   /** Kong Gateway 3.14 only. */
@@ -730,7 +730,7 @@ export interface UpstreamInput {
   /** A string representing a host name with an optional port number, such as example.com or example.com:8080. */
   host_header?: string | null;
   /** If set, the certificate to be used as client certificate while TLS handshaking to the upstream server. */
-  client_certificate?: { id: string } | { name: string } | null;
+  client_certificate?: { id: string } | null;
   /**
    * If set, the balancer will use SRV hostname.
    * @default false
@@ -856,7 +856,7 @@ export interface SniInput {
   /** A set of strings representing tags. */
   tags?: Array<string> | null;
   /** The id (a UUID) of the certificate with which to associate the SNI hostname. */
-  certificate: { id: string } | { name: string };
+  certificate: { id: string };
 }
 
 /** Kong `ca_certificates` entity returned by the Admin API. */
@@ -1235,7 +1235,7 @@ export interface OAuth2TokenInput {
   /** A string representing a UUID (universally unique identifier). */
   id?: string | null;
   service?: { id: string } | { name: string } | null;
-  credential: { id: string } | { name: string };
+  credential: { id: string };
   /** @default 'bearer' */
   token_type?: 'bearer' | null;
   expires_in: number;
