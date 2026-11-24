@@ -8,6 +8,8 @@ export type ResolvedRefValue = string | typeof UNRESOLVED_REF | null;
 export interface DiffEntityOptions {
   /** Schema paths (from `SET_FIELDS`) whose arrays are Kong `set` fields compared without order. */
   setFields?: readonly string[];
+  /** Schema paths (from `MAP_FIELDS`) whose objects are Kong `map` fields compared whole. */
+  mapFields?: readonly string[];
   /** Managed tag that must be present on the entity. */
   managedTag: string;
   /**
@@ -33,12 +35,22 @@ export interface TagComputation {
   desiredTags: string[];
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+function isPlainObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Tokenizes a `SET_FIELDS` path such as `config.rules[].methods` or `headers.*`. */
-export function tokenizeSetPath(pattern: string): string[] {
+function readTagList(value: unknown): readonly string[] | null | undefined {
+  if (value === undefined || value === null) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string');
+  }
+  return undefined;
+}
+
+/** Tokenizes a schema path such as `config.rules[].methods` or `headers.*`. */
+export function tokenizeSchemaPath(pattern: string): string[] {
   const tokens: string[] = [];
   for (const part of pattern.split('.')) {
     if (part.length === 0) {
@@ -60,11 +72,11 @@ export function tokenizeSetPath(pattern: string): string[] {
   return tokens;
 }
 
-function isSetAtPath(
+function matchesSchemaPath(
   pathTokens: readonly string[],
-  setPatterns: readonly (readonly string[])[],
+  patterns: readonly (readonly string[])[],
 ): boolean {
-  for (const pattern of setPatterns) {
+  for (const pattern of patterns) {
     if (pattern.length !== pathTokens.length) {
       continue;
     }
@@ -117,12 +129,13 @@ function setsEqual(
   actual: readonly unknown[],
   elemPath: readonly string[],
   setPatterns: readonly (readonly string[])[],
+  mapPatterns: readonly (readonly string[])[],
 ): boolean {
   // Deduplicate desired items under structural equality because Kong stores sets without duplicates.
   const uniqueDesired: unknown[] = [];
   for (const item of desired) {
     const duplicate = uniqueDesired.some((existing) =>
-      valuesEqual(item, existing, elemPath, setPatterns),
+      valuesEqual(item, existing, elemPath, setPatterns, mapPatterns),
     );
     if (!duplicate) {
       uniqueDesired.push(item);
@@ -136,7 +149,7 @@ function setsEqual(
   const adjacency: number[][] = uniqueDesired.map((dItem) => {
     const matches: number[] = [];
     for (let j = 0; j < actual.length; j += 1) {
-      if (valuesEqual(dItem, actual[j], elemPath, setPatterns)) {
+      if (valuesEqual(dItem, actual[j], elemPath, setPatterns, mapPatterns)) {
         matches.push(j);
       }
     }
@@ -153,7 +166,7 @@ function setsEqual(
 /**
  * Recursively compares a declared `desired` value against a stored `actual`
  * value according to `apply` comparison semantics:
- * - Only fields declared in `desired` records are compared.
+ * - Records are compared for declared fields only; maps (`mapPatterns`) are compared whole.
  * - `null` and absent (`undefined`) are equal.
  * - Arrays are compared in order unless their schema path is in `setPatterns`.
  */
@@ -162,6 +175,7 @@ export function valuesEqual(
   actual: unknown,
   pathTokens: readonly string[],
   setPatterns: readonly (readonly string[])[],
+  mapPatterns: readonly (readonly string[])[] = [],
 ): boolean {
   if (desired === UNRESOLVED_REF) {
     return false;
@@ -181,14 +195,14 @@ export function valuesEqual(
       return false;
     }
     const elemPath = [...pathTokens, '[]'];
-    if (isSetAtPath(pathTokens, setPatterns)) {
-      return setsEqual(desired, actual, elemPath, setPatterns);
+    if (matchesSchemaPath(pathTokens, setPatterns)) {
+      return setsEqual(desired, actual, elemPath, setPatterns, mapPatterns);
     }
     if (desired.length !== actual.length) {
       return false;
     }
     for (let i = 0; i < desired.length; i += 1) {
-      if (!valuesEqual(desired[i], actual[i], elemPath, setPatterns)) {
+      if (!valuesEqual(desired[i], actual[i], elemPath, setPatterns, mapPatterns)) {
         return false;
       }
     }
@@ -203,8 +217,22 @@ export function valuesEqual(
       if (desiredValue === undefined) {
         continue;
       }
-      if (!valuesEqual(desiredValue, actual[key], [...pathTokens, key], setPatterns)) {
+      const actualValue: unknown = Reflect.get(actual, key);
+      if (!valuesEqual(desiredValue, actualValue, [...pathTokens, key], setPatterns, mapPatterns)) {
         return false;
+      }
+    }
+    if (matchesSchemaPath(pathTokens, mapPatterns)) {
+      for (const [key, actualValue] of Object.entries(actual)) {
+        if (actualValue === undefined || actualValue === null) {
+          continue;
+        }
+        const desiredValue: unknown = Object.hasOwn(desired, key)
+          ? Reflect.get(desired, key)
+          : undefined;
+        if (desiredValue === undefined) {
+          return false;
+        }
       }
     }
     return true;
@@ -273,7 +301,7 @@ function refsEqual(resolved: ResolvedRefValue, actual: unknown): boolean {
   if (!isPlainObject(actual)) {
     return false;
   }
-  return actual.id === resolved;
+  return Reflect.get(actual, 'id') === resolved;
 }
 
 /**
@@ -281,11 +309,12 @@ function refsEqual(resolved: ResolvedRefValue, actual: unknown): boolean {
  * returns the list of differing top-level fields together with the PATCH body.
  */
 export function diffEntity(
-  desired: Record<string, unknown>,
-  actual: Record<string, unknown>,
+  desired: object,
+  actual: object,
   options: DiffEntityOptions,
 ): DiffResult {
-  const setPatterns = (options.setFields ?? []).map(tokenizeSetPath);
+  const setPatterns = (options.setFields ?? []).map(tokenizeSchemaPath);
+  const mapPatterns = (options.mapFields ?? []).map(tokenizeSchemaPath);
   const resolvedRefs = options.resolvedRefs ?? {};
   const fields: string[] = [];
   const patch: Record<string, unknown> = {};
@@ -295,23 +324,24 @@ export function diffEntity(
       continue;
     }
 
+    const actualValue: unknown = Reflect.get(actual, key);
     if (key in resolvedRefs) {
       const resolved = resolvedRefs[key];
-      if (resolved !== undefined && !refsEqual(resolved, actual[key])) {
+      if (resolved !== undefined && !refsEqual(resolved, actualValue)) {
         fields.push(key);
         patch[key] = desiredValue;
       }
       continue;
     }
 
-    if (!valuesEqual(desiredValue, actual[key], [key], setPatterns)) {
+    if (!valuesEqual(desiredValue, actualValue, [key], setPatterns, mapPatterns)) {
       fields.push(key);
       patch[key] = desiredValue;
     }
   }
 
-  const declaredTags = desired.tags as readonly string[] | null | undefined;
-  const actualTags = actual.tags as readonly string[] | null | undefined;
+  const declaredTags = readTagList(Reflect.get(desired, 'tags'));
+  const actualTags = readTagList(Reflect.get(actual, 'tags'));
   const tagDiff = computeManagedTags(declaredTags, actualTags, options.managedTag);
   if (tagDiff.changed) {
     fields.push('tags');
