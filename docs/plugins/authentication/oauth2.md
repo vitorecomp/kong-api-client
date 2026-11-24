@@ -21,7 +21,12 @@ const kong = new Kong({ adminUrl: 'http://localhost:8001' });
 
 await kong.plugins.enable('oauth2', {
   on: { route: 'my-route' },
-  config: { enable_client_credentials: true },
+  config: {
+    scopes: ['read', 'write'],
+    mandatory_scope: true,
+    enable_client_credentials: true,
+    token_expiration: 7200,
+  },
 });
 ```
 

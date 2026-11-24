@@ -21,7 +21,7 @@ const kong = new Kong({ adminUrl: 'http://localhost:8001' });
 
 await kong.plugins.enable('correlation-id', {
   on: { route: 'my-route' },
-  config: {},
+  config: { header_name: 'X-Request-ID', generator: 'uuid#counter', echo_downstream: true },
 });
 ```
 

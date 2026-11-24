@@ -21,7 +21,7 @@ const kong = new Kong({ adminUrl: 'http://localhost:8001' });
 
 await kong.plugins.enable('grpc-gateway', {
   on: { route: 'my-route' },
-  config: {},
+  config: { proto: '/etc/kong/protos/service.proto' },
 });
 ```
 
