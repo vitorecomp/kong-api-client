@@ -1,41 +1,4 @@
-import type { PluginsApi } from '../plugins.js';
-import type { HttpMethod } from '../transport.js';
-import type { UpstreamsApi } from '../upstreams.js';
-import type { AcmeApi } from './acme.js';
-import type { CacheApi } from './cache.js';
-import type { ClusteringApi } from './clustering.js';
-import type { ConfigApi } from './config.js';
-import type { DebugApi } from './debug.js';
-import type { NodeApi } from './node.js';
-import type { ProxyCacheApi } from './proxy-cache.js';
-import type { SchemasApi } from './schemas.js';
-import type { TagsApi } from './tags.js';
-
-/** Structural client surface exposing all special Admin API namespaces and extended resources. */
-export interface SpecialEndpointsClient {
-  /** Node metadata, status, endpoints, timers, and metrics. */
-  readonly node: NodeApi;
-  /** Entity, plugin, and vault schema inspection and validation. */
-  readonly schemas: SchemasApi;
-  /** Tag listing and tagged entity lookup. */
-  readonly tags: TagsApi;
-  /** Node cache inspection and invalidation. */
-  readonly cache: CacheApi;
-  /** Declarative configuration endpoints (DB-less mode). */
-  readonly config: ConfigApi;
-  /** Runtime debug and log-level endpoints. */
-  readonly debug: DebugApi;
-  /** Hybrid-mode Control Plane clustering endpoints. */
-  readonly clustering: ClusteringApi;
-  /** ACME plugin certificate management endpoints. */
-  readonly acme: AcmeApi;
-  /** Proxy-cache plugin cache inspection and purge endpoints. */
-  readonly proxyCache: ProxyCacheApi;
-  /** Extended plugins resource. */
-  readonly plugins: PluginsApi;
-  /** Extended upstreams resource. */
-  readonly upstreams: UpstreamsApi;
-}
+import type { HttpMethod, Kong } from '../../src/index.js';
 
 /** Manifest entry describing one special Admin API operation for contract verification. */
 export interface SpecialEndpoint {
@@ -44,7 +7,7 @@ export interface SpecialEndpoint {
   /** HTTP method sent by this operation. */
   readonly method: HttpMethod;
   /** Invokes the library call for this operation with placeholder arguments. */
-  invoke(kong: SpecialEndpointsClient): Promise<unknown>;
+  invoke(kong: Kong): Promise<unknown>;
 }
 
 /** Manifest of all 41 special Admin API operations across the 36 special endpoint templates. */
