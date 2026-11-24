@@ -1,124 +1,131 @@
-import { KongError } from '../errors.js';
 import type { ServiceInput } from '../generated/entities.js';
-
-type ServiceProtocol = NonNullable<ServiceInput['protocol']>;
-
-const DEFAULT_PORTS: Readonly<Partial<Record<ServiceProtocol, number>>> = {
-  http: 80,
-  https: 443,
-  grpc: 80,
-  grpcs: 443,
-  ws: 80,
-  wss: 443,
-};
-
-const VALID_PROTOCOLS = new Set<string>([
-  'grpc',
-  'grpcs',
-  'http',
-  'https',
-  'tcp',
-  'tls',
-  'tls_passthrough',
-  'udp',
-  'ws',
-  'wss',
-]);
 
 /** Expanded Kong service fields derived from a shorthand `url`. */
 export interface ExpandedServiceUrl {
-  /** Service protocol (for example `'http'` or `'https'`). */
-  protocol: ServiceProtocol;
-  /** Upstream hostname or IP literal, preserving case as Kong stores it. */
+  /** Scheme as written (unvalidated; Kong validates the protocol). */
+  protocol: string;
+  /** Hostname or IP literal as written (case kept, without userinfo or IPv6 brackets). */
   host: string;
-  /** Upstream TCP/UDP port number. */
+  /** Port number (`443` for `https` and `wss`, `80` for every other scheme when omitted). */
   port: number;
-  /** Path prefix, or `null` when the URL had no path component. */
+  /** Raw path component up to `?` or `#`, or `null` when absent. */
   path: string | null;
 }
 
-function extractRawHost(rawAuthority: string): string {
-  // Drop optional userinfo (`user:pass@`)
-  const atIndex = rawAuthority.lastIndexOf('@');
-  const hostPort = atIndex === -1 ? rawAuthority : rawAuthority.slice(atIndex + 1);
-  if (hostPort.startsWith('[')) {
-    const closeBracket = hostPort.indexOf(']');
-    if (closeBracket !== -1) {
-      return hostPort.slice(0, closeBracket + 1);
-    }
-  }
-  const colonIndex = hostPort.indexOf(':');
-  return colonIndex === -1 ? hostPort : hostPort.slice(0, colonIndex);
-}
+const SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*$/;
+const DIGITS_RE = /^\d+$/;
 
 /**
- * Expands a Kong service shorthand `url` into the `protocol`, `host`, `port`,
- * and `path` fields that Kong itself stores.
+ * Splits a Kong service shorthand `url` into the `protocol`, `host`, `port`,
+ * and `path` fields that Kong itself stores, or returns `undefined` when the
+ * string cannot be split so the caller can pass `url` to Kong untouched.
  */
-export function expandServiceUrl(url: string): ExpandedServiceUrl {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch (error) {
-    throw new KongError(`Invalid service url "${url}"`, { cause: error });
-  }
-
-  const rawScheme = parsed.protocol.slice(0, -1).toLowerCase();
-  if (!VALID_PROTOCOLS.has(rawScheme)) {
-    throw new KongError(`Unsupported protocol "${rawScheme}" in service url "${url}"`);
-  }
-  const protocol = rawScheme as ServiceProtocol;
-
+export function expandServiceUrl(url: string): ExpandedServiceUrl | undefined {
   const schemeSep = url.indexOf('://');
-  if (schemeSep === -1) {
-    throw new KongError(`Invalid service url "${url}"`);
+  if (schemeSep <= 0) {
+    return undefined;
   }
-  const afterScheme = url.slice(schemeSep + 3);
-  const pathStart = afterScheme.search(/[/?#]/);
-  const rawAuthority = pathStart === -1 ? afterScheme : afterScheme.slice(0, pathStart);
 
-  const host = extractRawHost(rawAuthority);
-  if (host.length === 0) {
-    throw new KongError(`Missing host in service url "${url}"`);
+  const protocol = url.slice(0, schemeSep);
+  if (!SCHEME_RE.test(protocol)) {
+    return undefined;
+  }
+
+  const afterScheme = url.slice(schemeSep + 3);
+  const delimIdx = afterScheme.search(/[/?#]/);
+  const rawAuthority = delimIdx === -1 ? afterScheme : afterScheme.slice(0, delimIdx);
+  const rest = delimIdx === -1 ? '' : afterScheme.slice(delimIdx);
+
+  const atIdx = rawAuthority.lastIndexOf('@');
+  const hostPort = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
+  if (hostPort.length === 0) {
+    return undefined;
+  }
+
+  let host: string;
+  let rawPort: string | undefined;
+
+  if (hostPort.startsWith('[')) {
+    const closeBracket = hostPort.indexOf(']');
+    if (closeBracket <= 1) {
+      return undefined;
+    }
+    host = hostPort.slice(1, closeBracket);
+    const afterBracket = hostPort.slice(closeBracket + 1);
+    if (afterBracket === '') {
+      rawPort = undefined;
+    } else if (afterBracket.startsWith(':')) {
+      rawPort = afterBracket.slice(1);
+    } else {
+      return undefined;
+    }
+  } else {
+    const colonIdx = hostPort.indexOf(':');
+    if (colonIdx === -1) {
+      host = hostPort;
+      rawPort = undefined;
+    } else {
+      host = hostPort.slice(0, colonIdx);
+      rawPort = hostPort.slice(colonIdx + 1);
+    }
+    if (host.length === 0) {
+      return undefined;
+    }
   }
 
   let port: number;
-  if (parsed.port.length > 0) {
-    port = Number(parsed.port);
-  } else {
-    const defaultPort = DEFAULT_PORTS[protocol];
-    if (defaultPort === undefined) {
-      throw new KongError(`Port is required for protocol "${protocol}" in service url "${url}"`);
+  if (rawPort !== undefined) {
+    if (!DIGITS_RE.test(rawPort)) {
+      return undefined;
     }
-    port = defaultPort;
+    port = Number(rawPort);
+  } else {
+    port = protocol === 'https' || protocol === 'wss' ? 443 : 80;
   }
 
-  const path = pathStart === -1 || afterScheme[pathStart] !== '/' ? null : parsed.pathname;
+  let path: string | null;
+  if (rest.startsWith('/')) {
+    const endIdx = rest.search(/[?#]/);
+    path = endIdx === -1 ? rest : rest.slice(0, endIdx);
+  } else {
+    path = null;
+  }
 
   return { protocol, host, port, path };
 }
 
 /**
- * Returns a copy of a service input with `url` expanded into `protocol`,
- * `host`, `port`, and `path` (and the `url` key removed). Explicit fields on
- * `input` take precedence over values derived from `url`.
+ * Merges the four expanded URL fields on top of sibling fields so `url` wins,
+ * matching Kong's own precedence. `protocol` is kept as an unvalidated string
+ * rather than narrowed to the schema union so Kong itself validates the scheme.
  */
-export function expandServiceInput<T extends ServiceInput>(input: T): Omit<T, 'url'> {
-  const { url, ...rest } = input;
-  if (url === undefined) {
-    return { ...rest };
-  }
-  const expanded = expandServiceUrl(url);
-  const result: Record<string, unknown> = {
+function mergeExpandedUrl<T extends ServiceInput>(
+  rest: Omit<T, 'url'>,
+  expanded: ExpandedServiceUrl,
+): T {
+  return {
+    ...rest,
     protocol: expanded.protocol,
     host: expanded.host,
     port: expanded.port,
     path: expanded.path,
-  };
-  for (const [key, value] of Object.entries(rest)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
+  } as T;
+}
+
+/**
+ * Returns a copy of a service input with a splittable `url` expanded into
+ * `protocol`, `host`, `port`, and `path` (with `url` removed and taking
+ * precedence over those four sibling fields). An unsplittable `url` is left
+ * untouched in the payload so Kong answers with its own error.
+ */
+export function expandServiceInput<T extends ServiceInput>(input: T): T {
+  const { url, ...rest } = input;
+  if (url === undefined) {
+    return { ...input };
   }
-  return result as Omit<T, 'url'>;
+  const expanded = expandServiceUrl(url);
+  if (expanded === undefined) {
+    return { ...input };
+  }
+  return mergeExpandedUrl<T>(rest, expanded);
 }
