@@ -228,6 +228,7 @@ describe('documentation TypeScript examples contract', () => {
         'README.md',
         'docs/admin-endpoints.md',
         'docs/ai.md',
+        'docs/apply.md',
         'docs/errors.md',
         'docs/getting-started.md',
         'docs/migration.md',
