@@ -1,11 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { KongError, KongHttpError } from '../../src/errors.js';
+import { KongError } from '../../src/errors.js';
 import type { Plugin } from '../../src/generated/entities.js';
 import type { HttpLogConfig } from '../../src/generated/plugins.js';
 import { PluginsResource } from '../../src/generated/resources.js';
 import { findPluginOnScope, PluginsApi } from '../../src/plugins.js';
 import type { KongSchema } from '../../src/special/schemas.js';
 import { Transport } from '../../src/transport.js';
+import { captureHttpError } from '../support/errors.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
 
 function makePluginsApi() {
@@ -505,20 +506,14 @@ describe('PluginsApi', () => {
       409,
     );
 
-    await expect(
+    const error = await captureHttpError(
       plugins.enable('correlation-id', {
         on: { route: 'route-b' },
         instanceName: 'shared',
       }),
-    ).rejects.toSatisfy((error: unknown) => {
-      expect(error).toBeInstanceOf(KongHttpError);
-      if (!(error instanceof KongHttpError)) {
-        return false;
-      }
-      expect(error.status).toBe(409);
-      expect(error.fields).toEqual({ instance_name: 'shared' });
-      return true;
-    });
+    );
+    expect(error.status).toBe(409);
+    expect(error.fields).toEqual({ instance_name: 'shared' });
     expect(fake.requests).toHaveLength(1);
   });
 
@@ -542,18 +537,10 @@ describe('PluginsApi', () => {
       )
       .json({ data: [], next: null });
 
-    await expect(plugins.enable('key-auth', { on: { route: routeId } })).rejects.toSatisfy(
-      (error: unknown) => {
-        expect(error).toBeInstanceOf(KongHttpError);
-        if (!(error instanceof KongHttpError)) {
-          return false;
-        }
-        expect(error.status).toBe(409);
-        expect(error.kongName).toBe('unique constraint violation');
-        expect(error.fields?.route).toEqual({ id: routeId });
-        return true;
-      },
-    );
+    const error = await captureHttpError(plugins.enable('key-auth', { on: { route: routeId } }));
+    expect(error.status).toBe(409);
+    expect(error.kongName).toBe('unique constraint violation');
+    expect(error.fields?.route).toEqual({ id: routeId });
     expect(fake.requests).toHaveLength(2);
   });
 
