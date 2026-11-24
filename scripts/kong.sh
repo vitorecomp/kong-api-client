@@ -111,14 +111,25 @@ do_up() {
     exit 1
   fi
 
-  if ! "${ENGINE}" run -d \
+  if ! "${ENGINE}" create \
     --name "${UPSTREAM_NAME}" \
     --network "${NETWORK}" \
     --network-alias upstream \
     -p "127.0.0.1:${UPSTREAM_PORT}:8080" \
-    -v "${REPO_ROOT}/test/support/fake-upstream.mjs:/app/fake-upstream.mjs:ro" \
     "${NODE_IMAGE}" \
-    node /app/fake-upstream.mjs >/dev/null; then
+    node /fake-upstream.mjs >/dev/null; then
+    echo "Error: failed to create fake upstream container '${UPSTREAM_NAME}'." >&2
+    exit 1
+  fi
+
+  if ! "${ENGINE}" cp \
+    "${REPO_ROOT}/test/support/fake-upstream.mjs" \
+    "${UPSTREAM_NAME}:/fake-upstream.mjs" >/dev/null; then
+    echo "Error: failed to copy fake-upstream.mjs into '${UPSTREAM_NAME}'." >&2
+    exit 1
+  fi
+
+  if ! "${ENGINE}" start "${UPSTREAM_NAME}" >/dev/null; then
     echo "Error: failed to start fake upstream container '${UPSTREAM_NAME}'." >&2
     exit 1
   fi
