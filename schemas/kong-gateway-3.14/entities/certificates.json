@@ -1,0 +1,73 @@
+{
+  "fields": [
+    {
+      "id": {
+        "auto": true,
+        "type": "string",
+        "uuid": true
+      }
+    },
+    {
+      "created_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "integer"
+      }
+    },
+    {
+      "updated_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "integer"
+      }
+    },
+    {
+      "cert": {
+        "referenceable": true,
+        "required": true,
+        "type": "string"
+      }
+    },
+    {
+      "key": {
+        "encrypted": true,
+        "referenceable": true,
+        "required": true,
+        "type": "string"
+      }
+    },
+    {
+      "cert_alt": {
+        "referenceable": true,
+        "required": false,
+        "type": "string"
+      }
+    },
+    {
+      "key_alt": {
+        "encrypted": true,
+        "referenceable": true,
+        "required": false,
+        "type": "string"
+      }
+    },
+    {
+      "tags": {
+        "elements": {
+          "required": true,
+          "type": "string"
+        },
+        "type": "set"
+      }
+    },
+    {
+      "snis": {
+        "elements": {
+          "type": "string"
+        },
+        "required": false,
+        "type": "array"
+      }
+    }
+  ]
+}

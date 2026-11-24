@@ -1,0 +1,63 @@
+{
+  "fields": [
+    {
+      "id": {
+        "auto": true,
+        "type": "string",
+        "uuid": true
+      }
+    },
+    {
+      "created_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "number"
+      }
+    },
+    {
+      "updated_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "number"
+      }
+    },
+    {
+      "upstream": {
+        "reference": "upstreams",
+        "required": true,
+        "type": "foreign"
+      }
+    },
+    {
+      "target": {
+        "required": true,
+        "type": "string"
+      }
+    },
+    {
+      "weight": {
+        "between": [
+          0,
+          65535
+        ],
+        "default": 100,
+        "type": "integer"
+      }
+    },
+    {
+      "failover": {
+        "default": false,
+        "type": "boolean"
+      }
+    },
+    {
+      "tags": {
+        "elements": {
+          "required": true,
+          "type": "string"
+        },
+        "type": "set"
+      }
+    }
+  ]
+}

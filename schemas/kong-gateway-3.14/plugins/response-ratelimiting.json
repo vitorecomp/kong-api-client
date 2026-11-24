@@ -1,0 +1,359 @@
+{
+  "fields": [
+    {
+      "protocols": {
+        "default": [
+          "grpc",
+          "grpcs",
+          "http",
+          "https"
+        ],
+        "elements": {
+          "one_of": [
+            "grpc",
+            "grpcs",
+            "http",
+            "https"
+          ],
+          "type": "string"
+        },
+        "required": true,
+        "type": "set"
+      }
+    },
+    {
+      "consumer_group": {
+        "eq": null,
+        "reference": "consumer_groups",
+        "type": "foreign"
+      }
+    },
+    {
+      "config": {
+        "fields": [
+          {
+            "block_on_first_violation": {
+              "default": false,
+              "required": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "fault_tolerant": {
+              "default": true,
+              "required": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "header_name": {
+              "default": "x-kong-limit",
+              "type": "string"
+            }
+          },
+          {
+            "hide_client_headers": {
+              "default": false,
+              "required": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "limit_by": {
+              "default": "consumer",
+              "one_of": [
+                "consumer",
+                "credential",
+                "ip"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "limits": {
+              "keys": {
+                "type": "string"
+              },
+              "len_min": 1,
+              "required": true,
+              "type": "map",
+              "values": {
+                "fields": [
+                  {
+                    "day": {
+                      "gt": 0,
+                      "type": "number"
+                    }
+                  },
+                  {
+                    "hour": {
+                      "gt": 0,
+                      "type": "number"
+                    }
+                  },
+                  {
+                    "minute": {
+                      "gt": 0,
+                      "type": "number"
+                    }
+                  },
+                  {
+                    "month": {
+                      "gt": 0,
+                      "type": "number"
+                    }
+                  },
+                  {
+                    "second": {
+                      "gt": 0,
+                      "type": "number"
+                    }
+                  },
+                  {
+                    "year": {
+                      "gt": 0,
+                      "type": "number"
+                    }
+                  }
+                ],
+                "required": true,
+                "type": "record"
+              }
+            }
+          },
+          {
+            "policy": {
+              "default": "local",
+              "one_of": [
+                "cluster",
+                "local",
+                "redis"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "redis": {
+              "fields": [
+                {
+                  "cloud_authentication": {
+                    "fields": [
+                      {
+                        "auth_provider": {
+                          "one_of": [
+                            "aws",
+                            "azure",
+                            "gcp"
+                          ],
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "aws_access_key_id": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "aws_assume_role_arn": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "aws_cache_name": {
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "aws_is_serverless": {
+                          "default": true,
+                          "required": false,
+                          "type": "boolean"
+                        }
+                      },
+                      {
+                        "aws_region": {
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "aws_role_session_name": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "aws_secret_access_key": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "azure_client_id": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "azure_client_secret": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "azure_tenant_id": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "gcp_service_account_json": {
+                          "encrypted": true,
+                          "referenceable": true,
+                          "type": "string"
+                        }
+                      }
+                    ],
+                    "required": false,
+                    "type": "record"
+                  }
+                },
+                {
+                  "database": {
+                    "default": 0,
+                    "type": "integer"
+                  }
+                },
+                {
+                  "host": {
+                    "referenceable": true,
+                    "type": "string"
+                  }
+                },
+                {
+                  "password": {
+                    "encrypted": true,
+                    "len_min": 0,
+                    "referenceable": true,
+                    "type": "string"
+                  }
+                },
+                {
+                  "port": {
+                    "between": [
+                      0,
+                      65535
+                    ],
+                    "default": 6379,
+                    "referenceable": true,
+                    "type": "integer"
+                  }
+                },
+                {
+                  "server_name": {
+                    "referenceable": true,
+                    "required": false,
+                    "type": "string"
+                  }
+                },
+                {
+                  "ssl": {
+                    "default": false,
+                    "required": false,
+                    "type": "boolean"
+                  }
+                },
+                {
+                  "ssl_verify": {
+                    "default": true,
+                    "required": false,
+                    "type": "boolean"
+                  }
+                },
+                {
+                  "timeout": {
+                    "between": [
+                      0,
+                      2147483646
+                    ],
+                    "default": 2000,
+                    "type": "integer"
+                  }
+                },
+                {
+                  "username": {
+                    "referenceable": true,
+                    "type": "string"
+                  }
+                }
+              ],
+              "required": true,
+              "type": "record"
+            }
+          }
+        ],
+        "required": true,
+        "shorthand_fields": [
+          {
+            "redis_database": {
+              "type": "integer"
+            }
+          },
+          {
+            "redis_host": {
+              "type": "string"
+            }
+          },
+          {
+            "redis_password": {
+              "len_min": 0,
+              "type": "string"
+            }
+          },
+          {
+            "redis_port": {
+              "type": "integer"
+            }
+          },
+          {
+            "redis_server_name": {
+              "type": "string"
+            }
+          },
+          {
+            "redis_ssl": {
+              "type": "boolean"
+            }
+          },
+          {
+            "redis_ssl_verify": {
+              "type": "boolean"
+            }
+          },
+          {
+            "redis_timeout": {
+              "type": "integer"
+            }
+          },
+          {
+            "redis_username": {
+              "type": "string"
+            }
+          }
+        ],
+        "type": "record"
+      }
+    }
+  ]
+}
