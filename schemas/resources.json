@@ -1,5 +1,5 @@
 {
-  "$comment": "Declaration of the regular Admin API resources. Source of truth for the generated resource classes and for the coverage test. 'entity' is the schema name served by GET /schemas/<entity>. 'nested' are collections below one item; 'single' are the one-entity references below one item. 'collectionClass' names the class used for collections of that resource, top-level and nested, when it is not the plain Collection.",
+  "$comment": "Declaration of the regular Admin API resources. Source of truth for the generated resource classes and for the coverage test. 'entity' is the schema name served by GET /schemas/<entity>. 'nested' are collections below one item; 'single' are the one-entity references below one item. 'collectionClass' names the class used for collections of that resource, top-level and nested, when it is not the plain Collection. A resource with 'topLevel': false exists only as a nested collection: Kong serves no top-level endpoints for it.",
   "resources": {
     "services": {
       "path": "services",
@@ -122,12 +122,7 @@
       "path": "targets",
       "entity": "targets",
       "type": "Target",
-      "single": {
-        "upstream": {
-          "path": "upstream",
-          "resource": "upstreams"
-        }
-      }
+      "topLevel": false
     },
     "certificates": {
       "path": "certificates",
@@ -151,13 +146,7 @@
     "snis": {
       "path": "snis",
       "entity": "snis",
-      "type": "Sni",
-      "single": {
-        "certificate": {
-          "path": "certificate",
-          "resource": "certificates"
-        }
-      }
+      "type": "Sni"
     },
     "caCertificates": {
       "path": "ca_certificates",
