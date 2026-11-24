@@ -3,37 +3,28 @@
     {
       "id": {
         "auto": true,
-        "len_min": 1,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "name": {
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
       "retries": {
-        "between": [
-          0,
-          32767
-        ],
         "default": 5,
         "type": "integer"
       }
@@ -65,10 +56,6 @@
     },
     {
       "port": {
-        "between": [
-          0,
-          65535
-        ],
         "default": 80,
         "required": true,
         "type": "integer"
@@ -76,41 +63,23 @@
     },
     {
       "path": {
-        "match_none": [
-          {
-            "pattern": "//"
-          }
-        ],
-        "starts_with": "/",
         "type": "string"
       }
     },
     {
       "connect_timeout": {
-        "between": [
-          1,
-          2147483646
-        ],
         "default": 60000,
         "type": "integer"
       }
     },
     {
       "write_timeout": {
-        "between": [
-          1,
-          2147483646
-        ],
         "default": 60000,
         "type": "integer"
       }
     },
     {
       "read_timeout": {
-        "between": [
-          1,
-          2147483646
-        ],
         "default": 60000,
         "type": "integer"
       }
@@ -163,10 +132,6 @@
     },
     {
       "tls_verify_depth": {
-        "between": [
-          0,
-          64
-        ],
         "default": null,
         "type": "integer"
       }
@@ -174,8 +139,7 @@
     {
       "ca_certificates": {
         "elements": {
-          "type": "string",
-          "uuid": true
+          "type": "string"
         },
         "type": "array"
       }

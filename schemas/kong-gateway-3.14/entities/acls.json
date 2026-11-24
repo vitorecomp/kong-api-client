@@ -3,14 +3,12 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },

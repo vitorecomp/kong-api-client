@@ -83,10 +83,6 @@
           },
           {
             "maximum_expiration": {
-              "between": [
-                0,
-                31536000
-              ],
               "default": 0,
               "type": "number"
             }

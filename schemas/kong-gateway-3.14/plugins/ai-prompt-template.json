@@ -41,7 +41,6 @@
           {
             "max_request_body_size": {
               "default": 1048576,
-              "gt": -1,
               "type": "integer"
             }
           },

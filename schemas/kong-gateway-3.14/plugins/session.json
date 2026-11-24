@@ -223,8 +223,6 @@
           },
           {
             "secret": {
-              "encrypted": true,
-              "referenceable": true,
               "required": false,
               "type": "string"
             }

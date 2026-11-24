@@ -42,7 +42,6 @@
             "allow": {
               "default": [],
               "elements": {
-                "is_regex": true,
                 "type": "string"
               },
               "type": "array"
@@ -52,7 +51,6 @@
             "deny": {
               "default": [],
               "elements": {
-                "is_regex": true,
                 "type": "string"
               },
               "type": "array"

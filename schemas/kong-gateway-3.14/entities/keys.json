@@ -3,8 +3,7 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
@@ -17,28 +16,23 @@
     {
       "name": {
         "required": false,
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
       "kid": {
         "required": true,
-        "type": "string",
-        "unique": false
+        "type": "string"
       }
     },
     {
       "x5t": {
         "required": false,
-        "type": "string",
-        "unique": false
+        "type": "string"
       }
     },
     {
       "jwk": {
-        "encrypted": true,
-        "referenceable": true,
         "type": "string"
       }
     },
@@ -47,15 +41,12 @@
         "fields": [
           {
             "private_key": {
-              "encrypted": true,
-              "referenceable": true,
               "required": false,
               "type": "string"
             }
           },
           {
             "public_key": {
-              "referenceable": true,
               "required": false,
               "type": "string"
             }
@@ -77,14 +68,12 @@
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     }

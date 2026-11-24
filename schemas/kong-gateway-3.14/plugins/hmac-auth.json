@@ -71,7 +71,6 @@
           {
             "clock_skew": {
               "default": 300,
-              "gt": 0,
               "type": "number"
             }
           },

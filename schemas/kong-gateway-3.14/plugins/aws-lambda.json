@@ -33,8 +33,6 @@
         "fields": [
           {
             "aws_assume_role_arn": {
-              "encrypted": true,
-              "referenceable": true,
               "type": "string"
             }
           },
@@ -51,8 +49,6 @@
           },
           {
             "aws_key": {
-              "encrypted": true,
-              "referenceable": true,
               "type": "string"
             }
           },
@@ -69,8 +65,6 @@
           },
           {
             "aws_secret": {
-              "encrypted": true,
-              "referenceable": true,
               "type": "string"
             }
           },
@@ -192,10 +186,6 @@
           },
           {
             "port": {
-              "between": [
-                0,
-                65535
-              ],
               "default": 443,
               "type": "integer"
             }
@@ -232,10 +222,6 @@
           },
           {
             "unhandled_status": {
-              "between": [
-                100,
-                999
-              ],
               "type": "integer"
             }
           }

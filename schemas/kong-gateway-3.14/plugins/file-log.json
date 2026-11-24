@@ -40,19 +40,16 @@
           {
             "custom_fields_by_lua": {
               "keys": {
-                "len_min": 1,
                 "type": "string"
               },
               "type": "map",
               "values": {
-                "len_min": 1,
                 "type": "string"
               }
             }
           },
           {
             "path": {
-              "match": "^[^%s*&%%\\`][^*&%%\\`]*[^%s*&%%\\`]$",
               "required": true,
               "type": "string"
             }

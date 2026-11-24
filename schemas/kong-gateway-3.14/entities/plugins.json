@@ -3,35 +3,29 @@
     {
       "id": {
         "auto": true,
-        "len_min": 1,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "name": {
-        "len_min": 1,
         "required": true,
         "type": "string"
       }
     },
     {
       "instance_name": {
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
@@ -105,7 +99,6 @@
     {
       "condition": {
         "default": null,
-        "len_max": 1024,
         "type": "string"
       }
     },
@@ -138,8 +131,7 @@
           "type": "map",
           "values": {
             "elements": {
-              "type": "string",
-              "unique": true
+              "type": "string"
             },
             "type": "array"
           }
@@ -153,15 +145,12 @@
             {
               "id": {
                 "auto": true,
-                "len_min": 1,
-                "type": "string",
-                "uuid": true
+                "type": "string"
               }
             },
             {
               "name": {
-                "type": "string",
-                "unique": true
+                "type": "string"
               }
             },
             {

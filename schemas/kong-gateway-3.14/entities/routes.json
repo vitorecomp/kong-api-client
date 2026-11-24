@@ -3,28 +3,24 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "name": {
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
@@ -47,7 +43,6 @@
           ],
           "type": "string"
         },
-        "len_min": 1,
         "required": true,
         "type": "set"
       }
@@ -128,10 +123,6 @@
             },
             {
               "port": {
-                "between": [
-                  0,
-                  65535
-                ],
                 "type": "integer"
               }
             }
@@ -152,10 +143,6 @@
             },
             {
               "port": {
-                "between": [
-                  0,
-                  65535
-                ],
                 "type": "integer"
               }
             }
@@ -168,7 +155,6 @@
     {
       "methods": {
         "elements": {
-          "match": "^%u+$",
           "type": "string"
         },
         "type": "set"
@@ -177,18 +163,6 @@
     {
       "hosts": {
         "elements": {
-          "match_all": [
-            {
-              "pattern": "^[^*]*%*?[^*]*$"
-            }
-          ],
-          "match_any": {
-            "patterns": [
-              "^%*%.",
-              "%.%*$",
-              "^[^*]*$"
-            ]
-          },
           "type": "string"
         },
         "type": "array"
@@ -197,17 +171,6 @@
     {
       "paths": {
         "elements": {
-          "match_any": {
-            "patterns": [
-              "^/",
-              "^~/"
-            ]
-          },
-          "match_none": [
-            {
-              "pattern": "//"
-            }
-          ],
           "type": "string"
         },
         "type": "array"
@@ -216,11 +179,6 @@
     {
       "headers": {
         "keys": {
-          "match_none": [
-            {
-              "pattern": "^[Hh][Oo][Ss][Tt]$"
-            }
-          ],
           "type": "string"
         },
         "type": "map",

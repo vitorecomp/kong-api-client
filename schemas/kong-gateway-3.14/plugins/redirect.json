@@ -38,10 +38,6 @@
           },
           {
             "status_code": {
-              "between": [
-                100,
-                599
-              ],
               "default": 301,
               "required": true,
               "type": "integer"

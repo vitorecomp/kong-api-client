@@ -38,10 +38,6 @@
           },
           {
             "http_proxy_port": {
-              "between": [
-                0,
-                65535
-              ],
               "type": "integer"
             }
           },
@@ -59,10 +55,6 @@
           },
           {
             "https_proxy_port": {
-              "between": [
-                0,
-                65535
-              ],
               "type": "integer"
             }
           },
@@ -88,38 +80,30 @@
                       },
                       {
                         "aws_access_key_id": {
-                          "encrypted": true,
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "aws_secret_access_key": {
-                          "encrypted": true,
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "azure_client_id": {
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "azure_client_secret": {
-                          "encrypted": true,
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "azure_tenant_id": {
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
@@ -133,22 +117,18 @@
                       },
                       {
                         "gcp_metadata_url": {
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "gcp_oauth_token_url": {
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "gcp_service_account_json": {
-                          "encrypted": true,
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
@@ -162,15 +142,12 @@
                       },
                       {
                         "header_name": {
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "header_value": {
-                          "encrypted": true,
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
@@ -187,15 +164,12 @@
                       },
                       {
                         "param_name": {
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
                       },
                       {
                         "param_value": {
-                          "encrypted": true,
-                          "referenceable": true,
                           "required": false,
                           "type": "string"
                         }
@@ -366,7 +340,6 @@
                                     },
                                     {
                                       "ttl": {
-                                        "match": "^%d+%.?%d*[hm]$",
                                         "required": true,
                                         "type": "string"
                                       }
@@ -412,21 +385,18 @@
                                   "fields": [
                                     {
                                       "above": {
-                                        "match": "^%d+%.?%d*[km]$",
                                         "required": true,
                                         "type": "string"
                                       }
                                     },
                                     {
                                       "input_factor": {
-                                        "gt": 0,
                                         "required": true,
                                         "type": "number"
                                       }
                                     },
                                     {
                                       "output_factor": {
-                                        "gt": 0,
                                         "required": true,
                                         "type": "number"
                                       }
@@ -469,7 +439,6 @@
                             },
                             {
                               "embeddings_dimensions": {
-                                "gt": 0,
                                 "required": false,
                                 "type": "integer"
                               }
@@ -528,7 +497,6 @@
                             },
                             {
                               "input_cost": {
-                                "gt": 0,
                                 "required": false,
                                 "type": "number"
                               }
@@ -562,7 +530,6 @@
                             },
                             {
                               "output_cost": {
-                                "gt": 0,
                                 "required": false,
                                 "type": "number"
                               }
@@ -573,14 +540,12 @@
                                   "fields": [
                                     {
                                       "factor": {
-                                        "gt": 0,
                                         "required": true,
                                         "type": "number"
                                       }
                                     },
                                     {
                                       "tier": {
-                                        "len_min": 1,
                                         "required": true,
                                         "type": "string"
                                       }
@@ -594,30 +559,18 @@
                             },
                             {
                               "temperature": {
-                                "between": [
-                                  0,
-                                  5
-                                ],
                                 "required": false,
                                 "type": "number"
                               }
                             },
                             {
                               "top_k": {
-                                "between": [
-                                  0,
-                                  500
-                                ],
                                 "required": false,
                                 "type": "integer"
                               }
                             },
                             {
                               "top_p": {
-                                "between": [
-                                  0,
-                                  1
-                                ],
                                 "required": false,
                                 "type": "number"
                               }
@@ -693,10 +646,6 @@
                 },
                 {
                   "weight": {
-                    "between": [
-                      1,
-                      65535
-                    ],
                     "default": 100,
                     "required": false,
                     "type": "integer"
@@ -710,7 +659,6 @@
           {
             "max_request_body_size": {
               "default": 1048576,
-              "gt": -1,
               "type": "integer"
             }
           },

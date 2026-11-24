@@ -3,15 +3,13 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "name": {
         "required": false,
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
@@ -26,14 +24,12 @@
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     }

@@ -3,28 +3,24 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "name": {
         "required": true,
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
@@ -91,45 +87,31 @@
     {
       "hash_on_cookie_path": {
         "default": "/",
-        "match_none": [
-          {
-            "pattern": "//"
-          }
-        ],
-        "starts_with": "/",
         "type": "string"
       }
     },
     {
       "hash_on_query_arg": {
-        "len_min": 1,
         "type": "string"
       }
     },
     {
       "hash_fallback_query_arg": {
-        "len_min": 1,
         "type": "string"
       }
     },
     {
       "hash_on_uri_capture": {
-        "len_min": 1,
         "type": "string"
       }
     },
     {
       "hash_fallback_uri_capture": {
-        "len_min": 1,
         "type": "string"
       }
     },
     {
       "slots": {
-        "between": [
-          10,
-          65536
-        ],
         "default": 10000,
         "type": "integer"
       }
@@ -243,10 +225,6 @@
               "fields": [
                 {
                   "concurrency": {
-                    "between": [
-                      1,
-                      2147483648
-                    ],
                     "default": 10,
                     "type": "integer"
                   }
@@ -284,10 +262,6 @@
                             302
                           ],
                           "elements": {
-                            "between": [
-                              100,
-                              999
-                            ],
                             "type": "integer"
                           },
                           "type": "array"
@@ -295,20 +269,12 @@
                       },
                       {
                         "interval": {
-                          "between": [
-                            0,
-                            65535
-                          ],
                           "default": 0,
                           "type": "number"
                         }
                       },
                       {
                         "successes": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
@@ -321,12 +287,6 @@
                 {
                   "http_path": {
                     "default": "/",
-                    "match_none": [
-                      {
-                        "pattern": "//"
-                      }
-                    ],
-                    "starts_with": "/",
                     "type": "string"
                   }
                 },
@@ -345,10 +305,6 @@
                 },
                 {
                   "timeout": {
-                    "between": [
-                      0,
-                      65535
-                    ],
                     "default": 1,
                     "type": "number"
                   }
@@ -387,10 +343,6 @@
                     "fields": [
                       {
                         "http_failures": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
@@ -408,10 +360,6 @@
                             505
                           ],
                           "elements": {
-                            "between": [
-                              100,
-                              999
-                            ],
                             "type": "integer"
                           },
                           "type": "array"
@@ -419,30 +367,18 @@
                       },
                       {
                         "interval": {
-                          "between": [
-                            0,
-                            65535
-                          ],
                           "default": 0,
                           "type": "number"
                         }
                       },
                       {
                         "tcp_failures": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
                       },
                       {
                         "timeouts": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
@@ -548,10 +484,6 @@
                             308
                           ],
                           "elements": {
-                            "between": [
-                              100,
-                              999
-                            ],
                             "type": "integer"
                           },
                           "type": "array"
@@ -559,10 +491,6 @@
                       },
                       {
                         "successes": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
@@ -600,10 +528,6 @@
                     "fields": [
                       {
                         "http_failures": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
@@ -616,10 +540,6 @@
                             503
                           ],
                           "elements": {
-                            "between": [
-                              100,
-                              999
-                            ],
                             "type": "integer"
                           },
                           "type": "array"
@@ -627,20 +547,12 @@
                       },
                       {
                         "tcp_failures": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
                       },
                       {
                         "timeouts": {
-                          "between": [
-                            0,
-                            254
-                          ],
                           "default": 0,
                           "type": "integer"
                         }
@@ -657,10 +569,6 @@
           },
           {
             "threshold": {
-              "between": [
-                0,
-                100
-              ],
               "default": 0,
               "type": "number"
             }
@@ -704,12 +612,6 @@
     {
       "sticky_sessions_cookie_path": {
         "default": "/",
-        "match_none": [
-          {
-            "pattern": "//"
-          }
-        ],
-        "starts_with": "/",
         "type": "string"
       }
     }

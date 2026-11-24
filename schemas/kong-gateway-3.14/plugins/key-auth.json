@@ -68,8 +68,7 @@
                   {
                     "id": {
                       "auto": false,
-                      "type": "string",
-                      "uuid": true
+                      "type": "string"
                     }
                   },
                   {
