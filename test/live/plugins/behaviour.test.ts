@@ -1,0 +1,515 @@
+import { describe, expect, it } from 'vitest';
+import { KongHttpError } from '../../../src/index.js';
+import { deleteIgnoringNotFound } from '../../support/crud.js';
+import {
+  eventually,
+  getLiveEnv,
+  getUpstreamRequests,
+  liveKong,
+  unique,
+} from '../../support/live.js';
+
+interface EchoBody {
+  method: string;
+  path: string;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+
+describe('live plugins: enable() and proxy behaviour', () => {
+  const env = getLiveEnv();
+  const kong = liveKong();
+
+  async function createEchoRoute(prefix: string): Promise<{
+    serviceId: string;
+    serviceName: string;
+    routeId: string;
+    routeName: string;
+    routePath: string;
+    cleanup: () => Promise<void>;
+  }> {
+    const serviceName = unique(`${prefix}-svc`);
+    const routeName = unique(`${prefix}-route`);
+    const routePath = `/${unique(prefix)}`;
+    const service = await kong.services.create({
+      name: serviceName,
+      url: `${env.upstreamInternalUrl}/echo`,
+    });
+    const route = await kong.services.routes(service.id).create({
+      name: routeName,
+      paths: [routePath],
+      protocols: ['http', 'https'],
+    });
+    return {
+      serviceId: service.id,
+      serviceName,
+      routeId: route.id,
+      routeName,
+      routePath,
+      cleanup: async () => {
+        await deleteIgnoringNotFound(() => kong.routes.delete(route.id));
+        await deleteIgnoringNotFound(() => kong.services.delete(service.id));
+      },
+    };
+  }
+
+  it('is idempotent on repeated calls and updates config in place with the same plugin id', async () => {
+    const { routeId, routeName, cleanup } = await createEchoRoute('enable-idem');
+    const tag = unique('enable-idem-tag');
+    let pluginId: string | undefined;
+
+    try {
+      const first = await kong.plugins.enable('correlation-id', {
+        on: { route: routeName },
+        config: { header_name: 'X-First-ID', echo_downstream: true },
+        tags: [tag],
+      });
+      pluginId = first.id;
+      expect(first.instance_name).toBe(`correlation-id.route.${routeName}`);
+      expect(first.config.header_name).toBe('X-First-ID');
+
+      // Repeating with identical arguments keeps the exact same id and leaves one plugin.
+      const second = await kong.plugins.enable('correlation-id', {
+        on: { route: routeName },
+        config: { header_name: 'X-First-ID', echo_downstream: true },
+        tags: [tag],
+      });
+      expect(second.id).toBe(first.id);
+
+      const listedAfterRepeat = await kong.routes.plugins(routeId).all({ tags: [tag] });
+      expect(listedAfterRepeat).toHaveLength(1);
+      expect(listedAfterRepeat[0]?.id).toBe(first.id);
+
+      // Calling again with a changed config updates that same plugin in place.
+      const updated = await kong.plugins.enable('correlation-id', {
+        on: { route: routeName },
+        config: { header_name: 'X-Updated-ID', echo_downstream: false },
+        tags: [tag],
+      });
+      expect(updated.id).toBe(first.id);
+      expect(updated.config.header_name).toBe('X-Updated-ID');
+      expect(updated.config.echo_downstream).toBe(false);
+
+      const fetched = await kong.plugins.get(first.id);
+      expect(fetched.config).toMatchObject({
+        header_name: 'X-Updated-ID',
+        echo_downstream: false,
+      });
+
+      const listedAfterUpdate = await kong.routes.plugins(routeId).all({ tags: [tag] });
+      expect(listedAfterUpdate).toHaveLength(1);
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      await cleanup();
+    }
+  });
+
+  it('pins instance_name character rules and sanitizes rejected ASCII chars in derived names', async () => {
+    const consumerUsername = `${unique('user')}+ops@example.com`;
+    const allowedInstanceName = `${unique('inst')}.a_b-c~café`;
+    const createdPluginIds: string[] = [];
+    let consumerId: string | undefined;
+
+    try {
+      // Kong accepts ASCII alphanumerics, ., -, _, ~, and non-ASCII UTF-8 in instance_name.
+      const valid = await kong.plugins.enable('correlation-id', {
+        instanceName: allowedInstanceName,
+        config: { header_name: 'X-Valid-Name' },
+      });
+      createdPluginIds.push(valid.id);
+      expect(valid.instance_name).toBe(allowedInstanceName);
+
+      // Kong rejects other ASCII characters (such as '@' or ':') with 400 on both PUT /plugins/{key}
+      // (`invalid unique instance_name`) and POST /schemas/plugins/validate (`schema violation`).
+      const badInstanceName = `${unique('bad')}@host:1`;
+      await expect(
+        kong.plugins.enable('correlation-id', {
+          instanceName: badInstanceName,
+        }),
+      ).rejects.toSatisfy((error: unknown) => {
+        expect(error).toBeInstanceOf(KongHttpError);
+        const httpError = error as KongHttpError;
+        expect(httpError.status).toBe(400);
+        expect(httpError.kongName).toBe('invalid unique instance_name');
+        expect(httpError.message).toContain(
+          'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
+        );
+        return true;
+      });
+
+      await expect(
+        kong.schemas.validatePlugin({
+          name: 'correlation-id',
+          instance_name: badInstanceName,
+          config: {},
+        }),
+      ).rejects.toSatisfy((error: unknown) => {
+        expect(error).toBeInstanceOf(KongHttpError);
+        const httpError = error as KongHttpError;
+        expect(httpError.status).toBe(400);
+        expect(httpError.kongName).toBe('schema violation');
+        expect(String(httpError.fields?.instance_name)).toContain(
+          'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
+        );
+        return true;
+      });
+
+      // Consumers allow '+' and '@' in username; enable() replaces those in the derived instance_name.
+      const consumer = await kong.consumers.create({ username: consumerUsername });
+      consumerId = consumer.id;
+
+      const derived = await kong.plugins.enable('rate-limiting', {
+        on: { consumer: consumerUsername },
+        config: { minute: 100, policy: 'local' },
+      });
+      createdPluginIds.push(derived.id);
+      expect(derived.consumer?.id).toBe(consumer.id);
+      expect(derived.instance_name).toBe(
+        `rate-limiting.consumer.${consumerUsername.replace(/[+@]/g, '-')}`,
+      );
+
+      // Scope by UUID also works and attaches to the same consumer.
+      const byUuid = await kong.plugins.enable('response-transformer', {
+        on: { consumer: consumer.id },
+        config: { add: { headers: ['X-Consumer-Uuid:1'] } },
+      });
+      createdPluginIds.push(byUuid.id);
+      expect(byUuid.consumer?.id).toBe(consumer.id);
+      expect(byUuid.instance_name).toBe(`response-transformer.consumer.${consumer.id}`);
+    } finally {
+      for (const id of createdPluginIds.reverse()) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(id));
+      }
+      if (consumerId) {
+        await deleteIgnoringNotFound(() => kong.consumers.delete(consumerId!));
+      }
+    }
+  });
+
+  it('behaviour 1/7 (key-auth): allows requests before enable, then 401 without key and 200 with consumer key', async () => {
+    const { routeName, routePath, cleanup } = await createEchoRoute('beh-keyauth');
+    const consumerUsername = unique('ka-user');
+    const apiKey = unique('ka-secret');
+    const probe = unique('ka-probe');
+
+    let pluginId: string | undefined;
+    let consumerId: string | undefined;
+
+    try {
+      // Baseline: without key-auth, requests succeed with 200.
+      const baseline = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected baseline 200, got ${res.status}`);
+        }
+        return (await res.json()) as EchoBody;
+      });
+      expect(baseline.path).toBe(`/echo/${probe}`);
+
+      const consumer = await kong.consumers.create({ username: consumerUsername });
+      consumerId = consumer.id;
+      await kong.consumers.keyAuth(consumer.id).create({ key: apiKey });
+
+      const plugin = await kong.plugins.enable('key-auth', {
+        on: { route: routeName },
+        config: { key_names: ['apikey'] },
+      });
+      pluginId = plugin.id;
+
+      // Without key: 401
+      await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 401) {
+          throw new Error(`Expected 401 without key, got ${res.status}`);
+        }
+      });
+
+      // With valid consumer key: 200
+      const authed = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`, {
+          headers: { apikey: apiKey },
+        });
+        if (res.status !== 200) {
+          throw new Error(`Expected 200 with valid key, got ${res.status}`);
+        }
+        return (await res.json()) as EchoBody;
+      });
+      expect(authed.path).toBe(`/echo/${probe}`);
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      if (consumerId) {
+        await deleteIgnoringNotFound(() => kong.consumers.delete(consumerId!));
+      }
+      await cleanup();
+    }
+  });
+
+  it('behaviour 2/7 (ip-restriction): allows requests before enable, then denies caller with 403', async () => {
+    const { routeName, routePath, cleanup } = await createEchoRoute('beh-ip');
+    const probe = unique('ip-probe');
+    let pluginId: string | undefined;
+
+    try {
+      // Baseline: 200 before ip-restriction is enabled.
+      await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected baseline 200, got ${res.status}`);
+        }
+      });
+
+      const plugin = await kong.plugins.enable('ip-restriction', {
+        on: { route: routeName },
+        config: { deny: ['0.0.0.0/0', '::/0'] },
+      });
+      pluginId = plugin.id;
+
+      // Denied: 403
+      await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 403) {
+          throw new Error(`Expected 403 when IP denied, got ${res.status}`);
+        }
+      });
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      await cleanup();
+    }
+  });
+
+  it('behaviour 3/7 (rate-limiting): allows burst before enable, then returns 429 once limit is exceeded', async () => {
+    const { routeName, routePath, cleanup } = await createEchoRoute('beh-rl');
+    const probe = unique('rl-probe');
+    let pluginId: string | undefined;
+
+    try {
+      // Baseline: 3 requests in a row all return 200 before rate-limiting is enabled.
+      await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected baseline 200, got ${res.status}`);
+        }
+      });
+      for (let i = 0; i < 3; i += 1) {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        expect(res.status).toBe(200);
+      }
+
+      const plugin = await kong.plugins.enable('rate-limiting', {
+        on: { route: routeName },
+        config: { minute: 2, policy: 'local' },
+      });
+      pluginId = plugin.id;
+
+      // Once active and limit (2/min) is exceeded, Kong returns 429 with rate-limit headers.
+      const throttled = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 429) {
+          throw new Error(`Expected 429 once limit passed, got ${res.status}`);
+        }
+        return res;
+      });
+      expect(throttled.headers.get('x-ratelimit-limit-minute')).toBe('2');
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      await cleanup();
+    }
+  });
+
+  it('behaviour 4/7 (pre-function): header absent before enable, then injected in access phase', async () => {
+    const { routeName, routePath, cleanup } = await createEchoRoute('beh-prefn');
+    const probe = unique('prefn-probe');
+    const expectedValue = unique('lua-val');
+    let pluginId: string | undefined;
+
+    try {
+      // Baseline: X-Pre-Fn header is absent.
+      const before = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected baseline 200, got ${res.status}`);
+        }
+        return (await res.json()) as EchoBody;
+      });
+      expect(before.headers['x-pre-fn']).toBeUndefined();
+
+      const plugin = await kong.plugins.enable('pre-function', {
+        on: { route: routeName },
+        config: {
+          access: [`kong.service.request.set_header('X-Pre-Fn', '${expectedValue}')`],
+        },
+      });
+      pluginId = plugin.id;
+
+      // With pre-function active, the Lua access hook sets X-Pre-Fn before proxying.
+      const after = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected 200, got ${res.status}`);
+        }
+        const body = (await res.json()) as EchoBody;
+        if (body.headers['x-pre-fn'] !== expectedValue) {
+          throw new Error(
+            `Waiting for x-pre-fn=${expectedValue}, got ${String(body.headers['x-pre-fn'])}`,
+          );
+        }
+        return body;
+      });
+      expect(after.headers['x-pre-fn']).toBe(expectedValue);
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      await cleanup();
+    }
+  });
+
+  it('behaviour 5/7 (prometheus): service absent from metrics before enable, then exported after request', async () => {
+    const { serviceName, routeName, routePath, cleanup } = await createEchoRoute('beh-prom');
+    const probe = unique('prom-probe');
+    let pluginId: string | undefined;
+
+    try {
+      // Baseline: proxying without prometheus plugin leaves this service absent from /metrics.
+      await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected baseline 200, got ${res.status}`);
+        }
+      });
+      const metricsBefore = await kong.node.metrics();
+      expect(metricsBefore).not.toContain(`service="${serviceName}"`);
+
+      const plugin = await kong.plugins.enable('prometheus', {
+        on: { route: routeName },
+        config: { status_code_metrics: true },
+      });
+      pluginId = plugin.id;
+
+      // With prometheus active, proxying emits a series tagged with this service.
+      const metricsAfter = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected 200, got ${res.status}`);
+        }
+        const text = await kong.node.metrics();
+        if (!text.includes(`service="${serviceName}"`)) {
+          throw new Error(`Waiting for prometheus series with service="${serviceName}"`);
+        }
+        return text;
+      });
+      expect(metricsAfter).toContain(`service="${serviceName}"`);
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      await cleanup();
+    }
+  });
+
+  it('behaviour 6/7 (request-transformer): added header absent before enable, then reaches upstream', async () => {
+    const { routeName, routePath, cleanup } = await createEchoRoute('beh-reqtx');
+    const probe = unique('reqtx-probe');
+    const headerVal = unique('tx-val');
+    let pluginId: string | undefined;
+
+    try {
+      // Baseline: X-Transformed-Header is absent.
+      const before = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected baseline 200, got ${res.status}`);
+        }
+        return (await res.json()) as EchoBody;
+      });
+      expect(before.headers['x-transformed-header']).toBeUndefined();
+
+      const plugin = await kong.plugins.enable('request-transformer', {
+        on: { route: routeName },
+        config: {
+          add: { headers: [`X-Transformed-Header:${headerVal}`] },
+        },
+      });
+      pluginId = plugin.id;
+
+      const after = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected 200, got ${res.status}`);
+        }
+        const body = (await res.json()) as EchoBody;
+        if (body.headers['x-transformed-header'] !== headerVal) {
+          throw new Error(
+            `Waiting for x-transformed-header=${headerVal}, got ${String(body.headers['x-transformed-header'])}`,
+          );
+        }
+        return body;
+      });
+      expect(after.headers['x-transformed-header']).toBe(headerVal);
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      await cleanup();
+    }
+  });
+
+  it('behaviour 7/7 (http-log): no log sent before enable, then /collect receives an entry', async () => {
+    const { routeName, routePath, cleanup } = await createEchoRoute('beh-httplog');
+    const beforeProbe = unique('log-before');
+    const afterProbe = unique('log-after');
+    let pluginId: string | undefined;
+
+    try {
+      // Baseline: proxying before http-log sends nothing for beforeProbe to /collect.
+      await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${beforeProbe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected baseline 200, got ${res.status}`);
+        }
+      });
+      const collectedBefore = await getUpstreamRequests('/collect');
+      expect(collectedBefore.some((entry) => entry.body.includes(beforeProbe))).toBe(false);
+
+      const plugin = await kong.plugins.enable('http-log', {
+        on: { route: routeName },
+        config: {
+          http_endpoint: `${env.upstreamInternalUrl}/collect`,
+          queue: { max_coalescing_delay: 0.1, max_batch_size: 1 },
+        },
+      });
+      pluginId = plugin.id;
+
+      // With http-log active, proxying produces a POST /collect entry containing afterProbe.
+      const matched = await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${afterProbe}`);
+        if (res.status !== 200) {
+          throw new Error(`Expected 200, got ${res.status}`);
+        }
+        const entries = await getUpstreamRequests('/collect');
+        const hit = entries.find(
+          (entry) => entry.method === 'POST' && entry.body.includes(afterProbe),
+        );
+        if (!hit) {
+          throw new Error(`Waiting for /collect log entry mentioning ${afterProbe}`);
+        }
+        return hit;
+      });
+      expect(matched.path).toBe('/collect');
+      expect(matched.body).toContain(afterProbe);
+    } finally {
+      if (pluginId) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));
+      }
+      await cleanup();
+    }
+  });
+});
