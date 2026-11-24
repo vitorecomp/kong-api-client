@@ -21,7 +21,7 @@ const kong = new Kong({ adminUrl: 'http://localhost:8001' });
 
 await kong.plugins.enable('basic-auth', {
   on: { route: 'my-route' },
-  config: {},
+  config: { hide_credentials: true, realm: 'api' },
 });
 ```
 
