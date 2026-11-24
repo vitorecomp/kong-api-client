@@ -4,18 +4,23 @@ import {
   buildCreateTags,
   computeManagedTags,
   diffEntity,
-  tokenizeSetPath,
+  tokenizeSchemaPath,
 } from '../../src/apply/diff.js';
 
 const MANAGED = 'managed-by:kong-api-client';
 
-describe('tokenizeSetPath', () => {
+describe('tokenizeSchemaPath', () => {
   it('tokenizes top-level, nested record, array, and map wildcard paths', () => {
-    expect(tokenizeSetPath('tags')).toEqual(['tags']);
-    expect(tokenizeSetPath('config.methods')).toEqual(['config', 'methods']);
-    expect(tokenizeSetPath('config.rules[].methods')).toEqual(['config', 'rules', '[]', 'methods']);
-    expect(tokenizeSetPath('headers.*')).toEqual(['headers', '*']);
-    expect(tokenizeSetPath('matrix[][]')).toEqual(['matrix', '[]', '[]']);
+    expect(tokenizeSchemaPath('tags')).toEqual(['tags']);
+    expect(tokenizeSchemaPath('config.methods')).toEqual(['config', 'methods']);
+    expect(tokenizeSchemaPath('config.rules[].methods')).toEqual([
+      'config',
+      'rules',
+      '[]',
+      'methods',
+    ]);
+    expect(tokenizeSchemaPath('headers.*')).toEqual(['headers', '*']);
+    expect(tokenizeSchemaPath('matrix[][]')).toEqual(['matrix', '[]', '[]']);
   });
 });
 
@@ -321,6 +326,94 @@ describe('diffEntity comparison rules', () => {
       fields: ['tags'],
       patch: { tags: ['user-tag', MANAGED] },
     });
+  });
+
+  it('compares maps whole in both directions while keeping nested record and set rules inside map values', () => {
+    // Equal maps regardless of key order
+    const equal = diffEntity(
+      { config: { headers: { 'x-a': '1', 'x-b': '2' } } },
+      { config: { headers: { 'x-b': '2', 'x-a': '1' }, timeout: 10_000 }, tags: [MANAGED] },
+      { managedTag: MANAGED, mapFields: ['config.headers'] },
+    );
+    expect(equal.fields).toEqual([]);
+
+    // Key removed from map in config -> differs (whole map comparison)
+    const removedKey = diffEntity(
+      { config: { headers: { 'x-a': '1' } } },
+      { config: { headers: { 'x-a': '1', 'x-b': '2' } }, tags: [MANAGED] },
+      { managedTag: MANAGED, mapFields: ['config.headers'] },
+    );
+    expect(removedKey).toEqual({
+      fields: ['config'],
+      patch: { config: { headers: { 'x-a': '1' } } },
+    });
+
+    // Key added to map in config -> differs
+    const addedKey = diffEntity(
+      { config: { headers: { 'x-a': '1', 'x-b': '2' } } },
+      { config: { headers: { 'x-a': '1' } }, tags: [MANAGED] },
+      { managedTag: MANAGED, mapFields: ['config.headers'] },
+    );
+    expect(addedKey.fields).toEqual(['config']);
+
+    // Key value changed in map -> differs
+    const changedValue = diffEntity(
+      { config: { headers: { 'x-a': '9' } } },
+      { config: { headers: { 'x-a': '1' } }, tags: [MANAGED] },
+      { managedTag: MANAGED, mapFields: ['config.headers'] },
+    );
+    expect(changedValue.fields).toEqual(['config']);
+
+    // Empty map vs non-empty stored map -> differs; empty vs empty -> equal
+    expect(
+      diffEntity(
+        { config: { headers: {} } },
+        { config: { headers: { 'x-a': '1' } }, tags: [MANAGED] },
+        { managedTag: MANAGED, mapFields: ['config.headers'] },
+      ).fields,
+    ).toEqual(['config']);
+    expect(
+      diffEntity(
+        { config: { headers: {} } },
+        { config: { headers: {} }, tags: [MANAGED] },
+        { managedTag: MANAGED, mapFields: ['config.headers'] },
+      ).fields,
+    ).toEqual([]);
+
+    // Null/absent values in stored map do not trigger spurious diff; undefined desired value treated as absent
+    expect(
+      diffEntity(
+        { config: { headers: { 'x-a': '1', 'x-drop': undefined } } },
+        { config: { headers: { 'x-a': '1', 'x-null': null } }, tags: [MANAGED] },
+        { managedTag: MANAGED, mapFields: ['config.headers'] },
+      ).fields,
+    ).toEqual([]);
+    expect(
+      diffEntity(
+        { config: { headers: { 'x-a': '1', 'x-drop': undefined } } },
+        { config: { headers: { 'x-a': '1', 'x-drop': '2' } }, tags: [MANAGED] },
+        { managedTag: MANAGED, mapFields: ['config.headers'] },
+      ).fields,
+    ).toEqual(['config']);
+
+    // Map whose values are records: map keys are compared whole, record values only for declared fields
+    expect(
+      diffEntity(
+        { config: { limits: { requests: { minute: 100 } } } },
+        { config: { limits: { requests: { minute: 100, hour: 5000 } } }, tags: [MANAGED] },
+        { managedTag: MANAGED, mapFields: ['config.limits'] },
+      ).fields,
+    ).toEqual([]);
+    expect(
+      diffEntity(
+        { config: { limits: { requests: { minute: 100 } } } },
+        {
+          config: { limits: { requests: { minute: 100 }, tokens: { minute: 50 } } },
+          tags: [MANAGED],
+        },
+        { managedTag: MANAGED, mapFields: ['config.limits'] },
+      ).fields,
+    ).toEqual(['config']);
   });
 
   it('handles type mismatches between array/object/primitive cleanly', () => {

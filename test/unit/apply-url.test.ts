@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { expandServiceInput, expandServiceUrl } from '../../src/apply/url.js';
-import { KongError } from '../../src/index.js';
 
 describe('expandServiceUrl', () => {
   it.each([
@@ -13,81 +12,114 @@ describe('expandServiceUrl', () => {
       expected: { protocol: 'http', host: 'example.com', port: 80, path: '/' },
     },
     {
-      url: 'http://example.com/v1/api',
-      expected: { protocol: 'http', host: 'example.com', port: 80, path: '/v1/api' },
-    },
-    {
-      url: 'http://example.com:8080/api',
-      expected: { protocol: 'http', host: 'example.com', port: 8080, path: '/api' },
-    },
-    {
       url: 'https://example.com',
       expected: { protocol: 'https', host: 'example.com', port: 443, path: null },
     },
     {
-      url: 'https://example.com/',
-      expected: { protocol: 'https', host: 'example.com', port: 443, path: '/' },
+      url: 'grpc://example.com',
+      expected: { protocol: 'grpc', host: 'example.com', port: 80, path: null },
     },
     {
-      url: 'https://example.com:8443/v2',
-      expected: { protocol: 'https', host: 'example.com', port: 8443, path: '/v2' },
+      url: 'grpcs://example.com',
+      expected: { protocol: 'grpcs', host: 'example.com', port: 80, path: null },
     },
     {
-      url: 'grpc://grpc.example.com',
-      expected: { protocol: 'grpc', host: 'grpc.example.com', port: 80, path: null },
+      url: 'tcp://example.com',
+      expected: { protocol: 'tcp', host: 'example.com', port: 80, path: null },
     },
     {
-      url: 'grpcs://grpc.example.com/svc',
-      expected: { protocol: 'grpcs', host: 'grpc.example.com', port: 443, path: '/svc' },
+      url: 'tls://example.com',
+      expected: { protocol: 'tls', host: 'example.com', port: 80, path: null },
     },
     {
-      url: 'ws://ws.example.com',
-      expected: { protocol: 'ws', host: 'ws.example.com', port: 80, path: null },
+      url: 'udp://example.com',
+      expected: { protocol: 'udp', host: 'example.com', port: 80, path: null },
     },
     {
-      url: 'wss://ws.example.com/chat',
-      expected: { protocol: 'wss', host: 'ws.example.com', port: 443, path: '/chat' },
+      url: 'ws://example.com',
+      expected: { protocol: 'ws', host: 'example.com', port: 80, path: null },
     },
     {
-      url: 'tcp://db.example.com:5432',
-      expected: { protocol: 'tcp', host: 'db.example.com', port: 5432, path: null },
+      url: 'wss://example.com',
+      expected: { protocol: 'wss', host: 'example.com', port: 443, path: null },
     },
     {
-      url: 'http://EXAMPLE.COM/v1',
-      expected: { protocol: 'http', host: 'EXAMPLE.COM', port: 80, path: '/v1' },
+      url: 'tcp://example.com:9000',
+      expected: { protocol: 'tcp', host: 'example.com', port: 9000, path: null },
     },
     {
-      url: 'http://[::1]:8080/echo',
-      expected: { protocol: 'http', host: '[::1]', port: 8080, path: '/echo' },
+      url: 'http://example.com/a/../b',
+      expected: { protocol: 'http', host: 'example.com', port: 80, path: '/a/../b' },
     },
     {
-      url: 'http://user:pass@example.com:9000/v1',
-      expected: { protocol: 'http', host: 'example.com', port: 9000, path: '/v1' },
+      url: 'http://example.com/a%20b',
+      expected: { protocol: 'http', host: 'example.com', port: 80, path: '/a%20b' },
+    },
+    {
+      url: 'http://example.com/p?x=1',
+      expected: { protocol: 'http', host: 'example.com', port: 80, path: '/p' },
+    },
+    {
+      url: 'http://example.com/p#frag',
+      expected: { protocol: 'http', host: 'example.com', port: 80, path: '/p' },
+    },
+    {
+      url: 'http://EXAMPLE.com',
+      expected: { protocol: 'http', host: 'EXAMPLE.com', port: 80, path: null },
+    },
+    {
+      url: 'http://[::1]:8080/x',
+      expected: { protocol: 'http', host: '::1', port: 8080, path: '/x' },
+    },
+    {
+      url: 'http://[::1]/x',
+      expected: { protocol: 'http', host: '::1', port: 80, path: '/x' },
+    },
+    {
+      url: 'http://user:pw@example.com/x',
+      expected: { protocol: 'http', host: 'example.com', port: 80, path: '/x' },
     },
     {
       url: 'http://example.com?ignored=1',
       expected: { protocol: 'http', host: 'example.com', port: 80, path: null },
     },
+    {
+      url: 'HTTP://example.com/x',
+      expected: { protocol: 'HTTP', host: 'example.com', port: 80, path: '/x' },
+    },
+    {
+      url: 'ftp://example.com/file',
+      expected: { protocol: 'ftp', host: 'example.com', port: 80, path: '/file' },
+    },
   ])('expands $url accurately', ({ url, expected }) => {
     expect(expandServiceUrl(url)).toEqual(expected);
   });
 
-  it('throws KongError on invalid, unsupported, or portless non-HTTP URLs', () => {
-    expect(() => expandServiceUrl('not-a-url')).toThrow(KongError);
-    expect(() => expandServiceUrl('ftp://example.com/file')).toThrow(KongError);
-    expect(() => expandServiceUrl('tcp://example.com')).toThrow(KongError);
-    expect(() => expandServiceUrl('http:example.com')).toThrow(KongError);
-    expect(() => expandServiceUrl('http:///only-path')).toThrow(KongError);
+  it.each([
+    'example.com/x',
+    'http://example.com:abc/x',
+    'http:///only-path',
+    '://missing-scheme',
+    '123://bad-scheme',
+    'http://[::1',
+    'http://[]/x',
+    'http://[::1]extra/x',
+    'http://:8080/x',
+  ])('returns undefined for unsplittable url %s so Kong validates it', (url) => {
+    expect(expandServiceUrl(url)).toBeUndefined();
   });
 });
 
 describe('expandServiceInput', () => {
-  it('returns a copy unchanged when url is absent', () => {
-    const input = { name: 'svc', host: 'example.com', port: 8080 };
-    expect(expandServiceInput(input)).toEqual(input);
+  it('returns a copy unchanged when url is absent or unsplittable', () => {
+    const plain = { name: 'svc', host: 'example.com', port: 8080 };
+    expect(expandServiceInput(plain)).toEqual(plain);
+
+    const unsplittable = { name: 'svc', url: 'example.com/x' };
+    expect(expandServiceInput(unsplittable)).toEqual(unsplittable);
   });
 
-  it('expands url, drops the url key, and lets explicit fields override', () => {
+  it('expands url, drops the url key, and lets url win over protocol, host, port, and path', () => {
     expect(expandServiceInput({ name: 'svc', url: 'https://api.example.com/v1' })).toEqual({
       name: 'svc',
       protocol: 'https',
@@ -99,16 +131,19 @@ describe('expandServiceInput', () => {
     expect(
       expandServiceInput({
         name: 'svc',
-        url: 'http://api.example.com:8080/v1',
-        port: 9090,
+        url: 'http://a.example.com:81/x',
+        protocol: 'https',
+        host: 'b.example.com',
+        port: 99,
+        path: '/y',
         retries: 3,
       }),
     ).toEqual({
       name: 'svc',
       protocol: 'http',
-      host: 'api.example.com',
-      port: 9090,
-      path: '/v1',
+      host: 'a.example.com',
+      port: 81,
+      path: '/x',
       retries: 3,
     });
   });
