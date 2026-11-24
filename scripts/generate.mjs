@@ -960,6 +960,68 @@ function generateResourcesSource(resourcesJson, entityContext) {
   return chunks.join('\n');
 }
 
+function collectSetPaths(node, currentPath, paths) {
+  if (!isPlainObject(node)) {
+    return;
+  }
+  if (node.type === 'set' && currentPath) {
+    paths.add(currentPath);
+  }
+  if (Array.isArray(node.fields)) {
+    for (const entry of node.fields) {
+      if (!isPlainObject(entry)) {
+        continue;
+      }
+      for (const [fieldName, fieldDef] of Object.entries(entry)) {
+        const nextPath = currentPath ? `${currentPath}.${fieldName}` : fieldName;
+        collectSetPaths(fieldDef, nextPath, paths);
+      }
+    }
+  }
+  if ((node.type === 'array' || node.type === 'set') && isPlainObject(node.elements)) {
+    const nextPath = currentPath ? `${currentPath}[]` : '[]';
+    collectSetPaths(node.elements, nextPath, paths);
+  }
+  if (node.type === 'map' && isPlainObject(node.values)) {
+    const nextPath = currentPath ? `${currentPath}.*` : '*';
+    collectSetPaths(node.values, nextPath, paths);
+  }
+}
+
+function generateMetaSource(resourcesJson, entityContext, pluginRecords) {
+  const entityNames = [
+    ...new Set(Object.values(resourcesJson.resources).map((resource) => resource.entity)),
+  ].sort();
+
+  const entries = [];
+
+  for (const entity of entityNames) {
+    const paths = new Set();
+    collectSetPaths(entityContext.schemas39.get(entity), '', paths);
+    collectSetPaths(entityContext.schemas314.get(entity), '', paths);
+    const sorted = [...paths].sort();
+    entries.push(`${formatPropName(entity)}: [${sorted.map(formatLiteral).join(', ')}],`);
+  }
+
+  for (const plugin of pluginRecords) {
+    const paths = new Set();
+    collectSetPaths(plugin.config39, 'config', paths);
+    collectSetPaths(plugin.config314, 'config', paths);
+    const sorted = [...paths].sort();
+    entries.push(
+      `${formatPropName(`plugin:${plugin.name}`)}: [${sorted.map(formatLiteral).join(', ')}],`,
+    );
+  }
+
+  return (
+    GENERATED_BANNER +
+    formatJsDoc([
+      'Paths of schema fields typed as `set` in Kong 3.9 or Kong Gateway 3.14, keyed by entity name and `plugin:<name>`.',
+    ]) +
+    `export const SET_FIELDS: Readonly<Record<string, readonly string[]>> = {\n${entries.join('\n')}\n};\n`
+  );
+}
+
 function renderTsValue(value) {
   if (value === null) {
     return 'null';
@@ -1419,6 +1481,10 @@ async function main() {
     {
       relPath: 'src/generated/resources.ts',
       raw: generateResourcesSource(resourcesJson, entityContext),
+    },
+    {
+      relPath: 'src/generated/meta.ts',
+      raw: generateMetaSource(resourcesJson, entityContext, pluginRecords),
     },
     {
       relPath: 'test/support/plugin-examples.ts',
