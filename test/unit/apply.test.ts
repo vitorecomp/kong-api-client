@@ -975,7 +975,7 @@ describe('Kong.apply unit tests', () => {
     );
   });
 
-  it('compares maps whole via mapFieldsMap and sends PATCH when a map key is removed', async () => {
+  it('uses generated MAP_FIELDS by default and sends PATCH when a map key is removed', async () => {
     const fake = createFakeFetch()
       .json({
         id: 'p-log',
@@ -999,24 +999,18 @@ describe('Kong.apply unit tests', () => {
       });
 
     const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
-    const result = await runApply(
-      kong,
-      {
-        plugins: [
-          {
-            name: 'http-log',
-            instance_name: 'hl-1',
-            config: {
-              http_endpoint: 'https://logs.example.com',
-              headers: { 'x-keep': '1' },
-            },
+    const result = await kong.apply({
+      plugins: [
+        {
+          name: 'http-log',
+          instance_name: 'hl-1',
+          config: {
+            http_endpoint: 'https://logs.example.com',
+            headers: { 'x-keep': '1' },
           },
-        ],
-      },
-      {},
-      undefined,
-      { 'plugin:http-log': ['config.headers'] },
-    );
+        },
+      ],
+    });
 
     expect(result.changes).toEqual([
       { type: 'plugins', key: 'hl-1', action: 'update', fields: ['config'] },
