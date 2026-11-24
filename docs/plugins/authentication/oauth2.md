@@ -1,5 +1,7 @@
 ---
 title: OAuth 2.0 Authentication
+group: Plugins
+category: Authentication
 ---
 
 # OAuth 2.0 Authentication (`oauth2`)

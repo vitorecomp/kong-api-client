@@ -1,5 +1,7 @@
 ---
 title: Bot Detection
+group: Plugins
+category: Security
 ---
 
 # Bot Detection (`bot-detection`)

@@ -1,5 +1,7 @@
 ---
 title: Key Auth
+group: Plugins
+category: Authentication
 ---
 
 # Key Auth (`key-auth`)

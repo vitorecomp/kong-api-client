@@ -1,5 +1,7 @@
 ---
 title: AI Prompt Guard
+group: Plugins
+category: AI
 ---
 
 # AI Prompt Guard (`ai-prompt-guard`)

@@ -1,5 +1,7 @@
 ---
 title: AI Response Transformer
+group: Plugins
+category: AI
 ---
 
 # AI Response Transformer (`ai-response-transformer`)

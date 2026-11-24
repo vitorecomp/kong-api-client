@@ -1,5 +1,7 @@
 ---
 title: Syslog
+group: Plugins
+category: Logging
 ---
 
 # Syslog (`syslog`)

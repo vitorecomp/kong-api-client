@@ -1,5 +1,7 @@
 ---
 title: Request Transformer
+group: Plugins
+category: Transformations
 ---
 
 # Request Transformer (`request-transformer`)

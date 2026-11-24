@@ -1,5 +1,7 @@
 ---
 title: Session
+group: Plugins
+category: Authentication
 ---
 
 # Session (`session`)

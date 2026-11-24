@@ -1,5 +1,7 @@
 ---
 title: Azure Functions
+group: Plugins
+category: Serverless
 ---
 
 # Azure Functions (`azure-functions`)

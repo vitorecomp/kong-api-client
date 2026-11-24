@@ -1,5 +1,7 @@
 ---
 title: OpenTelemetry
+group: Plugins
+category: Analytics & Monitoring
 ---
 
 # OpenTelemetry (`opentelemetry`)

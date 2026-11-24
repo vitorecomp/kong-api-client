@@ -1,5 +1,7 @@
 ---
 title: Loggly
+group: Plugins
+category: Logging
 ---
 
 # Loggly (`loggly`)

@@ -1,5 +1,7 @@
 ---
 title: TCP Log
+group: Plugins
+category: Logging
 ---
 
 # TCP Log (`tcp-log`)

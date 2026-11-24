@@ -1,5 +1,7 @@
 ---
 title: Prometheus
+group: Plugins
+category: Analytics & Monitoring
 ---
 
 # Prometheus (`prometheus`)

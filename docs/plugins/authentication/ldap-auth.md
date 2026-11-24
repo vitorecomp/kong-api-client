@@ -1,5 +1,7 @@
 ---
 title: LDAP Authentication
+group: Plugins
+category: Authentication
 ---
 
 # LDAP Authentication (`ldap-auth`)

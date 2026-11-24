@@ -1,5 +1,7 @@
 ---
 title: Pre-Function
+group: Plugins
+category: Serverless
 ---
 
 # Pre-Function (`pre-function`)

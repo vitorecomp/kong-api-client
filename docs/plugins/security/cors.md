@@ -1,5 +1,7 @@
 ---
 title: CORS
+group: Plugins
+category: Security
 ---
 
 # CORS (`cors`)

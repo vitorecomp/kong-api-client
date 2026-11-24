@@ -1,5 +1,7 @@
 ---
 title: Redirect
+group: Plugins
+category: Traffic Control
 ---
 
 # Redirect (`redirect`)

@@ -1,5 +1,7 @@
 ---
 title: Basic Auth
+group: Plugins
+category: Authentication
 ---
 
 # Basic Auth (`basic-auth`)

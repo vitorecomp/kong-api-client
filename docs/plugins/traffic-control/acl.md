@@ -1,5 +1,7 @@
 ---
 title: ACL
+group: Plugins
+category: Traffic Control
 ---
 
 # ACL (`acl`)

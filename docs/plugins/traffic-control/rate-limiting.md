@@ -1,5 +1,7 @@
 ---
 title: Rate Limiting
+group: Plugins
+category: Traffic Control
 ---
 
 # Rate Limiting (`rate-limiting`)

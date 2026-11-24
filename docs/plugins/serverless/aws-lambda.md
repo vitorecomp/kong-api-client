@@ -1,5 +1,7 @@
 ---
 title: AWS Lambda
+group: Plugins
+category: Serverless
 ---
 
 # AWS Lambda (`aws-lambda`)
