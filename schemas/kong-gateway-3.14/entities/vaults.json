@@ -3,24 +3,13 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "prefix": {
-        "match": "^[a-z][a-z%d-]-[a-z%d]+$",
-        "not_one_of": [
-          "aws",
-          "azure",
-          "conjur",
-          "env",
-          "gcp",
-          "hcv"
-        ],
         "required": true,
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
@@ -43,14 +32,12 @@
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },

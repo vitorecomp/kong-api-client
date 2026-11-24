@@ -3,22 +3,19 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "key": {
         "auto": true,
         "required": true,
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
       "value": {
         "auto": true,
-        "encrypted": true,
         "required": true,
         "type": "string"
       }
@@ -26,16 +23,11 @@
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
     {
       "ttl": {
-        "between": [
-          0,
-          100000000
-        ],
         "type": "number"
       }
     }

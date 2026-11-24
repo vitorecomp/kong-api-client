@@ -19,13 +19,20 @@ interface RecordingInfo {
   other_endpoints?: number;
 }
 
-const FORBIDDEN_METADATA_KEYS = new Set([
-  'description',
-  'err',
-  'examples',
-  'deprecation',
-  'entity_checks',
-  'supported_partials',
+const ALLOWED_STRUCTURE_ONLY_KEYS = new Set([
+  'fields',
+  'shorthand_fields',
+  'type',
+  'elements',
+  'keys',
+  'values',
+  'reference',
+  'abstract',
+  'required',
+  'auto',
+  'default',
+  'one_of',
+  'eq',
 ]);
 
 function readJson<T>(relativePath: string): T {
@@ -49,38 +56,41 @@ function pluginConfigInterfaceName(pluginName: string): string {
   );
 }
 
-function findForbiddenMetadataKeys(value: unknown, path: string, inFieldsEntry = false): string[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item, index) =>
-      findForbiddenMetadataKeys(item, `${path}[${index}]`, false),
-    );
-  }
-  if (value === null || typeof value !== 'object') {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function findDisallowedSchemaKeys(node: unknown, path: string): string[] {
+  if (!isPlainObject(node)) {
     return [];
   }
 
-  const hits: string[] = [];
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (inFieldsEntry) {
-      // Keys inside a `fields` / `shorthand_fields` single-entry object are API field names
-      // (for example the Vault entity's `description` field), not schema metadata keys.
-      hits.push(...findForbiddenMetadataKeys(child, `${path}.${key}`, false));
+  const violations: string[] = [];
+  for (const [key, value] of Object.entries(node)) {
+    if (!ALLOWED_STRUCTURE_ONLY_KEYS.has(key)) {
+      violations.push(`${path}.${key}`);
       continue;
     }
 
-    if (FORBIDDEN_METADATA_KEYS.has(key)) {
-      hits.push(`${path}.${key}`);
-    }
-
-    if ((key === 'fields' || key === 'shorthand_fields') && Array.isArray(child)) {
-      for (let i = 0; i < child.length; i += 1) {
-        hits.push(...findForbiddenMetadataKeys(child[i], `${path}.${key}[${i}]`, true));
+    if ((key === 'fields' || key === 'shorthand_fields') && Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) {
+        const entry: unknown = value[i];
+        if (!isPlainObject(entry)) {
+          continue;
+        }
+        for (const [fieldName, fieldDef] of Object.entries(entry)) {
+          violations.push(
+            ...findDisallowedSchemaKeys(fieldDef, `${path}.${key}[${i}].${fieldName}`),
+          );
+        }
       }
-    } else {
-      hits.push(...findForbiddenMetadataKeys(child, `${path}.${key}`, false));
+    } else if ((key === 'elements' || key === 'keys' || key === 'values') && isPlainObject(value)) {
+      violations.push(...findDisallowedSchemaKeys(value, `${path}.${key}`));
     }
+    // `default` holds runtime default values (not schema nodes), so its nested keys are not schema keys.
   }
-  return hits;
+
+  return violations;
 }
 
 describe('recorded schemas and generated plugins contract', () => {
@@ -123,17 +133,17 @@ describe('recorded schemas and generated plugins contract', () => {
     expect(plugins314).toEqual(plugins39);
   });
 
-  it('strips all prose and disallowed metadata keys from schemas/kong-gateway-3.14', () => {
+  it('keeps only the allowed 13 structural keys in schemas/kong-gateway-3.14', () => {
     const violations: string[] = [];
 
     for (const entity of entities314) {
       const schema = readJson<unknown>(`../../schemas/kong-gateway-3.14/entities/${entity}.json`);
-      violations.push(...findForbiddenMetadataKeys(schema, `entities/${entity}.json`));
+      violations.push(...findDisallowedSchemaKeys(schema, `entities/${entity}.json`));
     }
 
     for (const plugin of plugins314) {
       const schema = readJson<unknown>(`../../schemas/kong-gateway-3.14/plugins/${plugin}.json`);
-      violations.push(...findForbiddenMetadataKeys(schema, `plugins/${plugin}.json`));
+      violations.push(...findDisallowedSchemaKeys(schema, `plugins/${plugin}.json`));
     }
 
     expect(violations).toEqual([]);

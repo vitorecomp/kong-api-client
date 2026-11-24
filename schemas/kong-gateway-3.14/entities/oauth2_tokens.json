@@ -3,14 +3,12 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "integer"
       }
     },
@@ -48,16 +46,13 @@
       "access_token": {
         "auto": true,
         "required": false,
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
       "refresh_token": {
-        "encrypted": true,
         "required": false,
-        "type": "string",
-        "unique": true
+        "type": "string"
       }
     },
     {
@@ -73,10 +68,6 @@
     },
     {
       "ttl": {
-        "between": [
-          0,
-          100000000
-        ],
         "type": "number"
       }
     }

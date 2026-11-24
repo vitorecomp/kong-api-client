@@ -33,8 +33,6 @@
         "fields": [
           {
             "secret_v1": {
-              "encrypted": true,
-              "referenceable": true,
               "required": true,
               "type": "string"
             }
@@ -42,7 +40,6 @@
           {
             "tolerance_second": {
               "default": 300,
-              "gt": -1,
               "required": true,
               "type": "integer"
             }

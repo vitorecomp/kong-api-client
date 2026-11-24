@@ -56,12 +56,10 @@
           {
             "custom_fields_by_lua": {
               "keys": {
-                "len_min": 1,
                 "type": "string"
               },
               "type": "map",
               "values": {
-                "len_min": 1,
                 "type": "string"
               }
             }
@@ -74,8 +72,6 @@
           },
           {
             "key": {
-              "encrypted": true,
-              "referenceable": true,
               "required": true,
               "type": "string"
             }
@@ -98,10 +94,6 @@
           },
           {
             "port": {
-              "between": [
-                0,
-                65535
-              ],
               "default": 514,
               "type": "integer"
             }

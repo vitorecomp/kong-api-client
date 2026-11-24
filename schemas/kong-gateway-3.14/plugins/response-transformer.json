@@ -31,7 +31,6 @@
                   "headers": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,
@@ -42,7 +41,6 @@
                   "json": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,
@@ -76,7 +74,6 @@
                   "headers": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,
@@ -87,7 +84,6 @@
                   "json": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,
@@ -149,7 +145,6 @@
                   "headers": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,
@@ -160,7 +155,6 @@
                   "json": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,
@@ -179,7 +173,6 @@
                   "headers": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,
@@ -190,7 +183,6 @@
                   "json": {
                     "default": [],
                     "elements": {
-                      "match": "^[^:]+:.*$",
                       "type": "string"
                     },
                     "required": true,

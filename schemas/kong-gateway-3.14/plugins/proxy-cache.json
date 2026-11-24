@@ -40,7 +40,6 @@
           {
             "cache_ttl": {
               "default": 300,
-              "gt": 0,
               "type": "integer"
             }
           },
@@ -107,13 +106,8 @@
                 404
               ],
               "elements": {
-                "between": [
-                  100,
-                  900
-                ],
                 "type": "integer"
               },
-              "len_min": 1,
               "required": true,
               "type": "array"
             }

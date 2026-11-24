@@ -34,11 +34,8 @@
           {
             "allow_patterns": {
               "elements": {
-                "len_max": 500,
-                "len_min": 1,
                 "type": "string"
               },
-              "len_max": 10,
               "required": false,
               "type": "array"
             }
@@ -46,11 +43,8 @@
           {
             "deny_patterns": {
               "elements": {
-                "len_max": 500,
-                "len_min": 1,
                 "type": "string"
               },
-              "len_max": 10,
               "required": false,
               "type": "array"
             }
@@ -96,7 +90,6 @@
           {
             "max_request_body_size": {
               "default": 1048576,
-              "gt": -1,
               "type": "integer"
             }
           }

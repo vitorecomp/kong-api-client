@@ -545,11 +545,9 @@ async function loadEntityContext(resourcesJson) {
       continue;
     }
 
+    // Read `unique` from the kong-3.9 recording (structure-only 3.14 omits `unique`).
     const name39 = s39 ? fieldsArrayToMap(s39.fields).get('name') : undefined;
-    const name314 = s314 ? fieldsArrayToMap(s314.fields).get('name') : undefined;
-    const uniqueIn39 = !s39 || name39?.unique === true;
-    const uniqueIn314 = !s314 || name314?.unique === true;
-    if (uniqueIn39 && uniqueIn314) {
+    if (name39?.unique === true) {
       uniqueNameEntities.add(entity);
     }
   }

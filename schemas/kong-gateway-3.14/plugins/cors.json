@@ -16,7 +16,6 @@
           "https"
         ],
         "elements": {
-          "len_min": 1,
           "one_of": [
             "grpc",
             "grpcs",

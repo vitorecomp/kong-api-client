@@ -21,35 +21,18 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 
 const STRUCTURAL_KEYS = new Set([
   'fields',
+  'shorthand_fields',
   'type',
-  'required',
-  'default',
-  'one_of',
   'elements',
   'keys',
   'values',
   'reference',
-  'auto',
-  'unique',
   'abstract',
-  'between',
-  'len_min',
-  'len_max',
-  'gt',
+  'required',
+  'auto',
+  'default',
+  'one_of',
   'eq',
-  'ne',
-  'uuid',
-  'timestamp',
-  'referenceable',
-  'encrypted',
-  'shorthand_fields',
-  'not_one_of',
-  'starts_with',
-  'match',
-  'match_all',
-  'match_any',
-  'match_none',
-  'is_regex',
 ]);
 
 const TARGET_IMAGE_PREFIX = {
@@ -90,32 +73,14 @@ function sortKeysDeep(value) {
   return sorted;
 }
 
-function reduceMatchConstraint(value) {
-  if (Array.isArray(value)) {
-    return value.map((item) => reduceMatchConstraint(item));
-  }
-  if (!isPlainObject(value)) {
-    return value;
-  }
-  const out = {};
-  if ('pattern' in value) {
-    out.pattern = value.pattern;
-  }
-  if ('patterns' in value) {
-    out.patterns = value.patterns;
-  }
-  return out;
-}
-
 /**
  * Normalizes a Kong schema node so repeated recordings against fresh Kong
  * instances produce byte-identical output:
  * - sorts `one_of` and `not_one_of` (Kong builds some of these from Lua hash tables)
  * - sorts nested record `fields` and `shorthand_fields` by field name (Kong builds
  *   some nested record field lists such as `upstreams.healthchecks` from Lua hash tables)
- * - when `structureOnly` is true, keeps only structural schema keys and drops all prose
- *   (`description`, `err`, `examples`, `deprecation`) as well as `entity_checks` and
- *   `supported_partials`.
+ * - when `structureOnly` is true, keeps only the 13 structural keys needed for code
+ *   generation and drops all prose, constraints, and metadata.
  */
 function normalizeSchemaNode(node, structureOnly, depth = 0) {
   const out = {};
@@ -144,11 +109,6 @@ function normalizeSchemaNode(node, structureOnly, depth = 0) {
       out[key] = normalizeSchemaNode(value, structureOnly, depth + 1);
     } else if ((key === 'one_of' || key === 'not_one_of') && Array.isArray(value)) {
       out[key] = [...value].sort(compareScalars);
-    } else if (
-      structureOnly &&
-      (key === 'match_all' || key === 'match_any' || key === 'match_none')
-    ) {
-      out[key] = reduceMatchConstraint(value);
     } else {
       out[key] = value;
     }

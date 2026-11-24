@@ -131,10 +131,8 @@
           {
             "provision_key": {
               "auto": true,
-              "encrypted": true,
               "required": true,
-              "type": "string",
-              "unique": true
+              "type": "string"
             }
           },
           {
@@ -145,10 +143,6 @@
           },
           {
             "refresh_token_ttl": {
-              "between": [
-                0,
-                100000000
-              ],
               "default": 1209600,
               "required": true,
               "type": "number"

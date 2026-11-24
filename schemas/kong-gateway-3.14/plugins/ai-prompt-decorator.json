@@ -42,7 +42,6 @@
           {
             "max_request_body_size": {
               "default": 1048576,
-              "gt": -1,
               "type": "integer"
             }
           },
@@ -55,8 +54,6 @@
                       "fields": [
                         {
                           "content": {
-                            "len_max": 100000,
-                            "len_min": 1,
                             "required": true,
                             "type": "string"
                           }
@@ -77,7 +74,6 @@
                       "required": false,
                       "type": "record"
                     },
-                    "len_max": 15,
                     "required": false,
                     "type": "array"
                   }
@@ -88,8 +84,6 @@
                       "fields": [
                         {
                           "content": {
-                            "len_max": 100000,
-                            "len_min": 1,
                             "required": true,
                             "type": "string"
                           }
@@ -110,7 +104,6 @@
                       "required": false,
                       "type": "record"
                     },
-                    "len_max": 15,
                     "required": false,
                     "type": "array"
                   }

@@ -3,21 +3,18 @@
     {
       "id": {
         "auto": true,
-        "type": "string",
-        "uuid": true
+        "type": "string"
       }
     },
     {
       "created_at": {
         "auto": true,
-        "timestamp": true,
         "type": "number"
       }
     },
     {
       "updated_at": {
         "auto": true,
-        "timestamp": true,
         "type": "number"
       }
     },
@@ -36,10 +33,6 @@
     },
     {
       "weight": {
-        "between": [
-          0,
-          65535
-        ],
         "default": 100,
         "type": "integer"
       }

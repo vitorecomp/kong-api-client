@@ -43,20 +43,17 @@
                 {
                   "custom_attributes_by_lua": {
                     "keys": {
-                      "len_min": 1,
                       "type": "string"
                     },
                     "required": false,
                     "type": "map",
                     "values": {
-                      "len_min": 1,
                       "type": "string"
                     }
                   }
                 },
                 {
                   "endpoint": {
-                    "referenceable": true,
                     "required": false,
                     "type": "string"
                   }
@@ -78,10 +75,6 @@
           },
           {
             "connect_timeout": {
-              "between": [
-                0,
-                2147483646
-              ],
               "default": 1000,
               "type": "integer"
             }
@@ -113,7 +106,6 @@
               },
               "type": "map",
               "values": {
-                "referenceable": true,
                 "type": "string"
               }
             }
@@ -125,7 +117,6 @@
           },
           {
             "logs_endpoint": {
-              "referenceable": true,
               "type": "string"
             }
           },
@@ -170,14 +161,12 @@
                 },
                 {
                   "endpoint": {
-                    "referenceable": true,
                     "type": "string"
                   }
                 },
                 {
                   "push_interval": {
                     "default": 60,
-                    "gt": 0,
                     "type": "number"
                   }
                 }
@@ -278,20 +267,12 @@
                 },
                 {
                   "initial_retry_delay": {
-                    "between": [
-                      0.001,
-                      1000000
-                    ],
                     "default": 0.01,
                     "type": "number"
                   }
                 },
                 {
                   "max_batch_size": {
-                    "between": [
-                      1,
-                      1000000
-                    ],
                     "default": 1,
                     "type": "integer"
                   }
@@ -303,30 +284,18 @@
                 },
                 {
                   "max_coalescing_delay": {
-                    "between": [
-                      0,
-                      3600
-                    ],
                     "default": 1,
                     "type": "number"
                   }
                 },
                 {
                   "max_entries": {
-                    "between": [
-                      1,
-                      1000000
-                    ],
                     "default": 10000,
                     "type": "integer"
                   }
                 },
                 {
                   "max_retry_delay": {
-                    "between": [
-                      0.001,
-                      1000000
-                    ],
                     "default": 60,
                     "type": "number"
                   }
@@ -344,10 +313,6 @@
           },
           {
             "read_timeout": {
-              "between": [
-                0,
-                2147483646
-              ],
               "default": 5000,
               "type": "integer"
             }
@@ -367,10 +332,6 @@
           },
           {
             "sampling_rate": {
-              "between": [
-                0,
-                1
-              ],
               "required": false,
               "type": "number"
             }
@@ -388,17 +349,12 @@
           },
           {
             "send_timeout": {
-              "between": [
-                0,
-                2147483646
-              ],
               "default": 5000,
               "type": "integer"
             }
           },
           {
             "traces_endpoint": {
-              "referenceable": true,
               "type": "string"
             }
           }
@@ -407,13 +363,11 @@
         "shorthand_fields": [
           {
             "access_logs_endpoint": {
-              "referenceable": true,
               "type": "string"
             }
           },
           {
             "endpoint": {
-              "referenceable": true,
               "type": "string"
             }
           }
