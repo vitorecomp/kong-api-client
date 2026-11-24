@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { KongHttpError } from '../../../src/index.js';
 import { deleteIgnoringNotFound } from '../../support/crud.js';
+import { captureHttpError } from '../../support/errors.js';
 import {
   eventually,
   getLiveEnv,
@@ -206,6 +206,8 @@ describe('live plugins: enable() and proxy behaviour', () => {
       expect(adoptedScopedPlugin.route).toBeNull();
 
       // 4. Explicit instance_name already used on another scope -> rejects with 409
+      // When routeB already has an unnamed response-transformer, adopting it with an
+      // instance_name owned by routeA triggers a 409 on instance_name and leaves both untouched.
       const ownerPlugin = await kong.plugins.enable('response-transformer', {
         on: { route: routeA.routeName },
         instanceName: sharedInstanceName,
@@ -213,22 +215,28 @@ describe('live plugins: enable() and proxy behaviour', () => {
       });
       createdPluginIds.push(ownerPlugin.id);
 
-      await expect(
+      const legacyRouteBPlugin = await kong.routes.plugins(routeB.routeId).create({
+        name: 'response-transformer',
+        config: { add: { headers: ['X-Legacy:b'] } },
+      });
+      createdPluginIds.push(legacyRouteBPlugin.id);
+
+      const conflict = await captureHttpError(
         kong.plugins.enable('response-transformer', {
           on: { route: routeB.routeName },
           instanceName: sharedInstanceName,
           config: { add: { headers: ['X-Owner:b'] } },
         }),
-      ).rejects.toSatisfy((error: unknown) => {
-        expect(error).toBeInstanceOf(KongHttpError);
-        if (!(error instanceof KongHttpError)) {
-          return false;
-        }
-        expect(error.status).toBe(409);
-        expect(error.kongName).toBe('unique constraint violation');
-        expect(error.fields).toHaveProperty('instance_name');
-        return true;
-      });
+      );
+      expect(conflict.status).toBe(409);
+      expect(conflict.kongName).toBe('unique constraint violation');
+      expect(conflict.fields).toEqual({ instance_name: sharedInstanceName });
+
+      const ownerAfter = await kong.plugins.get(ownerPlugin.id);
+      expect(ownerAfter.route?.id).toBe(routeA.routeId);
+      expect(ownerAfter.instance_name).toBe(sharedInstanceName);
+      const routeBAfter = await kong.plugins.get(legacyRouteBPlugin.id);
+      expect(routeBAfter.instance_name).toBeNull();
     } finally {
       for (const id of createdPluginIds.reverse()) {
         await deleteIgnoringNotFound(() => kong.plugins.delete(id));
@@ -259,41 +267,29 @@ describe('live plugins: enable() and proxy behaviour', () => {
       // Kong rejects other ASCII characters (such as '@' or ':') with 400 on both PUT /plugins/{key}
       // (`invalid unique instance_name`) and POST /schemas/plugins/validate (`schema violation`).
       const badInstanceName = `${unique('bad')}@host:1`;
-      await expect(
+      const putError = await captureHttpError(
         kong.plugins.enable('correlation-id', {
           instanceName: badInstanceName,
         }),
-      ).rejects.toSatisfy((error: unknown) => {
-        expect(error).toBeInstanceOf(KongHttpError);
-        if (!(error instanceof KongHttpError)) {
-          return false;
-        }
-        expect(error.status).toBe(400);
-        expect(error.kongName).toBe('invalid unique instance_name');
-        expect(error.message).toContain(
-          'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
-        );
-        return true;
-      });
+      );
+      expect(putError.status).toBe(400);
+      expect(putError.kongName).toBe('invalid unique instance_name');
+      expect(putError.message).toContain(
+        'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
+      );
 
-      await expect(
+      const validateError = await captureHttpError(
         kong.schemas.validatePlugin({
           name: 'correlation-id',
           instance_name: badInstanceName,
           config: {},
         }),
-      ).rejects.toSatisfy((error: unknown) => {
-        expect(error).toBeInstanceOf(KongHttpError);
-        if (!(error instanceof KongHttpError)) {
-          return false;
-        }
-        expect(error.status).toBe(400);
-        expect(error.kongName).toBe('schema violation');
-        expect(String(error.fields?.instance_name)).toContain(
-          'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
-        );
-        return true;
-      });
+      );
+      expect(validateError.status).toBe(400);
+      expect(validateError.kongName).toBe('schema violation');
+      expect(String(validateError.fields?.instance_name)).toContain(
+        'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
+      );
 
       // Consumers allow '+' and '@' in username; enable() replaces those in the derived instance_name.
       const consumer = await kong.consumers.create({ username: consumerUsername });
@@ -428,17 +424,16 @@ describe('live plugins: enable() and proxy behaviour', () => {
     let pluginId: string | undefined;
 
     try {
-      // Baseline: 3 requests in a row all return 200 before rate-limiting is enabled.
+      // Baseline: 3 consecutive requests all return 200 before rate-limiting is enabled
+      // (polled with eventually so every Kong worker has loaded the new route).
       await eventually(async () => {
-        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
-        if (res.status !== 200) {
-          throw new Error(`Expected baseline 200, got ${res.status}`);
+        for (let i = 0; i < 3; i += 1) {
+          const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
+          if (res.status !== 200) {
+            throw new Error(`Expected baseline 200 on request ${i + 1}/3, got ${res.status}`);
+          }
         }
       });
-      for (let i = 0; i < 3; i += 1) {
-        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`);
-        expect(res.status).toBe(200);
-      }
 
       const plugin = await kong.plugins.enable('rate-limiting', {
         on: { route: routeName },
