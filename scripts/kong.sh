@@ -125,7 +125,7 @@ do_up() {
 
   pg_ready=0
   for _ in $(seq 1 60); do
-    if "${ENGINE}" exec "${PG_NAME}" pg_isready -U kong >/dev/null 2>&1; then
+    if "${ENGINE}" exec "${PG_NAME}" pg_isready -h 127.0.0.1 -U kong -d kong >/dev/null 2>&1; then
       pg_ready=1
       break
     fi
