@@ -3,7 +3,6 @@ import type {
   CaCertificateInput,
   CertificateInput,
   ConsumerInput,
-  Plugin,
   PluginInput,
   RouteInput,
   ServiceInput,
@@ -15,57 +14,13 @@ import type {
 } from '../generated/entities.js';
 import { MAP_FIELDS, SET_FIELDS } from '../generated/meta.js';
 import type { KongResources, NestedInput } from '../generated/resources.js';
+import type { PluginsApi } from '../plugins.js';
 import type { Collection, Patch } from '../resource.js';
 import { UNRESOLVED_REF, buildCreateTags, diffEntity, type ResolvedRefValue } from './diff.js';
 import { normalizeTargetAddress } from './target.js';
 import { expandServiceInput } from './url.js';
 
 const DEFAULT_MANAGED_TAG = 'managed-by:kong-api-client';
-
-interface PluginScopeIds {
-  service?: string | null;
-  route?: string | null;
-  consumer?: string | null;
-}
-
-/** Finds an existing plugin matching `name` and exact scope IDs (route, service, consumer, or global). */
-async function findPluginOnScope(
-  resources: KongResources,
-  name: string,
-  scope: PluginScopeIds,
-): Promise<Plugin | undefined> {
-  const serviceId = scope.service ?? null;
-  const routeId = scope.route ?? null;
-  const consumerId = scope.consumer ?? null;
-
-  const collection =
-    routeId !== null
-      ? resources.routes.plugins(routeId)
-      : serviceId !== null
-        ? resources.services.plugins(serviceId)
-        : consumerId !== null
-          ? resources.consumers.plugins(consumerId)
-          : resources.plugins;
-
-  try {
-    for await (const plugin of collection.iterate()) {
-      if (
-        plugin.name === name &&
-        (plugin.service?.id ?? null) === serviceId &&
-        (plugin.route?.id ?? null) === routeId &&
-        (plugin.consumer?.id ?? null) === consumerId
-      ) {
-        return plugin;
-      }
-    }
-  } catch (error) {
-    if (error instanceof KongHttpError && error.status === 404) {
-      return undefined;
-    }
-    throw error;
-  }
-  return undefined;
-}
 
 /** Declarative configuration accepted by {@link Kong.apply}. */
 export interface ApplyConfig<P extends readonly string[] = string[]> {
@@ -214,7 +169,7 @@ function normalizePluginInput<N extends string>(
  * schema metadata explicitly.
  */
 export async function runApply<const P extends readonly string[] = string[]>(
-  resources: KongResources,
+  resources: KongResources & { readonly plugins: PluginsApi },
   config: ApplyConfig<P>,
   options: ApplyOptions = {},
   setFieldsMap: Readonly<Record<string, readonly string[]>> = SET_FIELDS,
@@ -590,11 +545,18 @@ export async function runApply<const P extends readonly string[] = string[]>(
       ) {
         return undefined;
       }
-      return findPluginOnScope(resources, item.name, {
-        service: scopeService,
-        route: scopeRoute,
-        consumer: scopeConsumer,
-      });
+      try {
+        return await resources.plugins.findOnScope(item.name, {
+          service: scopeService,
+          route: scopeRoute,
+          consumer: scopeConsumer,
+        });
+      } catch (error) {
+        if (error instanceof KongHttpError && error.status === 404) {
+          return undefined;
+        }
+        throw error;
+      }
     },
     getPluginName: (item) => item.name,
   });
