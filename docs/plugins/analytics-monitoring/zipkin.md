@@ -1,5 +1,7 @@
 ---
 title: Zipkin
+group: Plugins
+category: Analytics & Monitoring
 ---
 
 # Zipkin (`zipkin`)

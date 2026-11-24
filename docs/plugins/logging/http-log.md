@@ -1,5 +1,7 @@
 ---
 title: HTTP Log
+group: Plugins
+category: Logging
 ---
 
 # HTTP Log (`http-log`)

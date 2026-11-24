@@ -1,5 +1,7 @@
 ---
 title: UDP Log
+group: Plugins
+category: Logging
 ---
 
 # UDP Log (`udp-log`)

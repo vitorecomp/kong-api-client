@@ -1,5 +1,7 @@
 ---
 title: gRPC-Web
+group: Plugins
+category: Transformations
 ---
 
 # gRPC-Web (`grpc-web`)

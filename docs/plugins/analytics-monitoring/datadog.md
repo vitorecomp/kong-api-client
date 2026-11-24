@@ -1,5 +1,7 @@
 ---
 title: Datadog
+group: Plugins
+category: Analytics & Monitoring
 ---
 
 # Datadog (`datadog`)

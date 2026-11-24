@@ -1,5 +1,7 @@
 ---
 title: Request Termination
+group: Plugins
+category: Traffic Control
 ---
 
 # Request Termination (`request-termination`)

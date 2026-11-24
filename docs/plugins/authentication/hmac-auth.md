@@ -1,5 +1,7 @@
 ---
 title: HMAC Auth
+group: Plugins
+category: Authentication
 ---
 
 # HMAC Auth (`hmac-auth`)

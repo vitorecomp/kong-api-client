@@ -1,5 +1,7 @@
 ---
 title: Standard Webhooks
+group: Plugins
+category: Traffic Control
 ---
 
 # Standard Webhooks (`standard-webhooks`)

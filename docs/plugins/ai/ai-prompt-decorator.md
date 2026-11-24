@@ -1,5 +1,7 @@
 ---
 title: AI Prompt Decorator
+group: Plugins
+category: AI
 ---
 
 # AI Prompt Decorator (`ai-prompt-decorator`)

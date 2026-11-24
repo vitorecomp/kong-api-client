@@ -1,5 +1,7 @@
 ---
 title: IP Restriction
+group: Plugins
+category: Security
 ---
 
 # IP Restriction (`ip-restriction`)

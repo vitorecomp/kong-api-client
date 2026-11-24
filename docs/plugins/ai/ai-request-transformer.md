@@ -1,5 +1,7 @@
 ---
 title: AI Request Transformer
+group: Plugins
+category: AI
 ---
 
 # AI Request Transformer (`ai-request-transformer`)

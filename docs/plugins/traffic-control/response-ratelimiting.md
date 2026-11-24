@@ -1,5 +1,7 @@
 ---
 title: Response Rate Limiting
+group: Plugins
+category: Traffic Control
 ---
 
 # Response Rate Limiting (`response-ratelimiting`)

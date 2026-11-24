@@ -1,5 +1,7 @@
 ---
 title: Response Transformer
+group: Plugins
+category: Transformations
 ---
 
 # Response Transformer (`response-transformer`)

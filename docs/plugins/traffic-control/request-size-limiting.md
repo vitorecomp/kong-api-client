@@ -1,5 +1,7 @@
 ---
 title: Request Size Limiting
+group: Plugins
+category: Traffic Control
 ---
 
 # Request Size Limiting (`request-size-limiting`)

@@ -1,5 +1,7 @@
 ---
 title: Post-Function
+group: Plugins
+category: Serverless
 ---
 
 # Post-Function (`post-function`)

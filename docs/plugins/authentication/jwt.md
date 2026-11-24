@@ -1,5 +1,7 @@
 ---
 title: JWT
+group: Plugins
+category: Authentication
 ---
 
 # JWT (`jwt`)

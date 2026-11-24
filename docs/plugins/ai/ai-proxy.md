@@ -1,5 +1,7 @@
 ---
 title: AI Proxy
+group: Plugins
+category: AI
 ---
 
 # AI Proxy (`ai-proxy`)

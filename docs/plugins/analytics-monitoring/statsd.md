@@ -1,5 +1,7 @@
 ---
 title: StatsD
+group: Plugins
+category: Analytics & Monitoring
 ---
 
 # StatsD (`statsd`)

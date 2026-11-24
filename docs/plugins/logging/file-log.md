@@ -1,5 +1,7 @@
 ---
 title: File Log
+group: Plugins
+category: Logging
 ---
 
 # File Log (`file-log`)

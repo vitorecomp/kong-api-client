@@ -1,5 +1,7 @@
 ---
 title: gRPC-Gateway
+group: Plugins
+category: Transformations
 ---
 
 # gRPC-Gateway (`grpc-gateway`)

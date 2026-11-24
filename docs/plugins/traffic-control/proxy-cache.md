@@ -1,5 +1,7 @@
 ---
 title: Proxy Cache
+group: Plugins
+category: Traffic Control
 ---
 
 # Proxy Cache (`proxy-cache`)

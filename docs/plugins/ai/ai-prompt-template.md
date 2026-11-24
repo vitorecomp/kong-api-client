@@ -1,5 +1,7 @@
 ---
 title: AI Prompt Template
+group: Plugins
+category: AI
 ---
 
 # AI Prompt Template (`ai-prompt-template`)

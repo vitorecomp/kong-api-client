@@ -1,5 +1,7 @@
 ---
 title: ACME
+group: Plugins
+category: Security
 ---
 
 # ACME (`acme`)

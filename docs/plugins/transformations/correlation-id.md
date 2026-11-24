@@ -1,5 +1,7 @@
 ---
 title: Correlation ID
+group: Plugins
+category: Transformations
 ---
 
 # Correlation ID (`correlation-id`)
@@ -25,8 +27,8 @@ await kong.plugins.enable('correlation-id', {
 
 ## Configuration fields
 
-| Field             | Type                                    | Required | Default             | Description                                                                                                                            |
-| ----------------- | --------------------------------------- | -------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `echo_downstream` | `boolean`                               | No       | `false`             | Whether to echo the header back to downstream (the client).                                                                            |
-| `generator`       | `'tracker' \| 'uuid' \| 'uuid#counter'` | No       | `'uuid#counter'`    | The generator to use for the correlation ID. Accepted values are `uuid`, `uuid#counter`, and `tracker`. See [Generators](#generators). |
-| `header_name`     | `string`                                | No       | `'Kong-Request-ID'` | The HTTP header name to use for the correlation ID.                                                                                    |
+| Field             | Type                                    | Required | Default             | Description                                                                                                                                                                     |
+| ----------------- | --------------------------------------- | -------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `echo_downstream` | `boolean`                               | No       | `false`             | Whether to echo the header back to downstream (the client).                                                                                                                     |
+| `generator`       | `'tracker' \| 'uuid' \| 'uuid#counter'` | No       | `'uuid#counter'`    | The generator to use for the correlation ID. Accepted values are `uuid`, `uuid#counter`, and `tracker`. See [Generators](https://developer.konghq.com/plugins/correlation-id/). |
+| `header_name`     | `string`                                | No       | `'Kong-Request-ID'` | The HTTP header name to use for the correlation ID.                                                                                                                             |
