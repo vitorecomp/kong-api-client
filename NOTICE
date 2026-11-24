@@ -1,0 +1,6 @@
+kong-api-client
+Copyright Vitor Vieira
+
+The schema recordings under schemas/kong-3.9/ are derived from Kong Gateway,
+Copyright Kong Inc., licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0).
