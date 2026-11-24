@@ -33,21 +33,24 @@ if [[ $# -eq 0 ]]; then
   npx vitest run --project live
   npx vitest run --project live-destructive
 else
-  has_live=0
-  has_destructive=0
+  live_args=()
+  destructive_args=()
+  shared_flags=()
   for arg in "$@"; do
     case "${arg}" in
-      -*) ;;
-      *live-destructive*) has_destructive=1 ;;
-      *) has_live=1 ;;
+      -*) shared_flags+=("${arg}") ;;
+      *live-destructive*) destructive_args+=("${arg}") ;;
+      *) live_args+=("${arg}") ;;
     esac
   done
-  if [[ "${has_live}" -eq 1 && "${has_destructive}" -eq 1 ]]; then
-    npx vitest run --project live --project live-destructive "$@"
-  elif [[ "${has_destructive}" -eq 1 ]]; then
-    npx vitest run --project live-destructive "$@"
-  else
-    npx vitest run --project live "$@"
+  if [[ ${#live_args[@]} -gt 0 ]]; then
+    npx vitest run --project live "${shared_flags[@]}" "${live_args[@]}"
+  fi
+  if [[ ${#destructive_args[@]} -gt 0 ]]; then
+    npx vitest run --project live-destructive "${shared_flags[@]}" "${destructive_args[@]}"
+  fi
+  if [[ ${#live_args[@]} -eq 0 && ${#destructive_args[@]} -eq 0 ]]; then
+    npx vitest run --project live "${shared_flags[@]}"
   fi
 fi
 
