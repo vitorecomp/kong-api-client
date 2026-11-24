@@ -29,7 +29,27 @@ mkdir -p "${REPO_ROOT}/coverage"
 eval "$("${SCRIPT_DIR}/kong.sh" env "${TARGET}")"
 
 cd "${REPO_ROOT}"
-npx vitest run --project live "$@"
+if [[ $# -eq 0 ]]; then
+  npx vitest run --project live
+  npx vitest run --project live-destructive
+else
+  has_live=0
+  has_destructive=0
+  for arg in "$@"; do
+    case "${arg}" in
+      -*) ;;
+      *live-destructive*) has_destructive=1 ;;
+      *) has_live=1 ;;
+    esac
+  done
+  if [[ "${has_live}" -eq 1 && "${has_destructive}" -eq 1 ]]; then
+    npx vitest run --project live --project live-destructive "$@"
+  elif [[ "${has_destructive}" -eq 1 ]]; then
+    npx vitest run --project live-destructive "$@"
+  else
+    npx vitest run --project live "$@"
+  fi
+fi
 
 if [[ -n "${LIVE_COVERAGE:-}" ]]; then
   COVERAGE_MODE="${LIVE_COVERAGE}"
