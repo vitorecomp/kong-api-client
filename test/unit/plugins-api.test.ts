@@ -4,6 +4,7 @@ import type { Plugin } from '../../src/generated/entities.js';
 import type { HttpLogConfig } from '../../src/generated/plugins.js';
 import { PluginsResource } from '../../src/generated/resources.js';
 import { findPluginOnScope, PluginsApi } from '../../src/plugins.js';
+import type { KongSchema } from '../../src/special/schemas.js';
 import { Transport } from '../../src/transport.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
 
@@ -643,6 +644,7 @@ describe('PluginsApi', () => {
     const controller = new AbortController();
     const result = await plugins.schema('key-auth/v1', { signal: controller.signal });
 
+    expectTypeOf(result).toEqualTypeOf<KongSchema>();
     expect(result).toEqual(schema);
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
