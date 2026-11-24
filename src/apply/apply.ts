@@ -13,28 +13,14 @@ import type {
   UpstreamInput,
   VaultInput,
 } from '../generated/entities.js';
-import { SET_FIELDS } from '../generated/meta.js';
+import { MAP_FIELDS, SET_FIELDS } from '../generated/meta.js';
 import type { KongResources, NestedInput } from '../generated/resources.js';
-import type { Collection } from '../resource.js';
+import type { Collection, Patch } from '../resource.js';
 import { UNRESOLVED_REF, buildCreateTags, diffEntity, type ResolvedRefValue } from './diff.js';
 import { normalizeTargetAddress } from './target.js';
 import { expandServiceInput } from './url.js';
 
 const DEFAULT_MANAGED_TAG = 'managed-by:kong-api-client';
-
-/** Default schema map-field paths used when no explicit map-field metadata is supplied. */
-const DEFAULT_MAP_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  routes: ['headers'],
-  upstreams: ['healthchecks.active.headers'],
-  'plugin:file-log': ['config.custom_fields_by_lua'],
-  'plugin:http-log': ['config.custom_fields_by_lua', 'config.headers'],
-  'plugin:loggly': ['config.custom_fields_by_lua'],
-  'plugin:opentelemetry': ['config.headers', 'config.resource_attributes'],
-  'plugin:response-ratelimiting': ['config.limits'],
-  'plugin:syslog': ['config.custom_fields_by_lua'],
-  'plugin:tcp-log': ['config.custom_fields_by_lua'],
-  'plugin:udp-log': ['config.custom_fields_by_lua'],
-};
 
 interface PluginScopeIds {
   service?: string | null;
@@ -202,12 +188,12 @@ function withManagedTags<I extends TaggedInput>(desired: I, managedTag: string):
 }
 
 /**
- * Narrows a dynamic top-level diff patch to `Partial<I>`. TypeScript cannot
+ * Narrows a dynamic top-level diff patch to `Patch<I>`. TypeScript cannot
  * preserve key-to-value correlation across `Object.entries`, though every key
  * and value comes directly from `desired: I` or the computed `tags: string[]`.
  */
-function toTypedPatch<I extends TaggedInput>(patch: Record<string, unknown>): Partial<I> {
-  return patch as Partial<I>;
+function toTypedPatch<I extends TaggedInput>(patch: Record<string, unknown>): Patch<I> {
+  return patch as Patch<I>;
 }
 
 function normalizePluginInput<N extends string>(
@@ -223,15 +209,16 @@ function normalizePluginInput<N extends string>(
 
 /**
  * Applies a declarative configuration to Kong in dependency order.
- * Accepts optional `setFieldsMap` and `mapFieldsMap` metadata maps so callers
- * and tests can supply set-field and map-field schema paths explicitly.
+ * Accepts optional `setFieldsMap` and `mapFieldsMap` metadata maps (defaulting
+ * to generated `SET_FIELDS` and `MAP_FIELDS`) so callers and tests can supply
+ * schema metadata explicitly.
  */
 export async function runApply<const P extends readonly string[] = string[]>(
   resources: KongResources,
   config: ApplyConfig<P>,
   options: ApplyOptions = {},
   setFieldsMap: Readonly<Record<string, readonly string[]>> = SET_FIELDS,
-  mapFieldsMap: Readonly<Record<string, readonly string[]>> = DEFAULT_MAP_FIELDS,
+  mapFieldsMap: Readonly<Record<string, readonly string[]>> = MAP_FIELDS,
 ): Promise<ApplyResult> {
   const dryRun = options.dryRun ?? false;
   const prune = options.prune ?? false;
