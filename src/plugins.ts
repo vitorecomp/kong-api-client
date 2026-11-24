@@ -3,6 +3,7 @@ import type { Plugin, PluginInput } from './generated/entities.js';
 import type { ConfigOf } from './generated/plugins.js';
 import { PluginsResource } from './generated/resources.js';
 import { PluginCollection } from './plugin-collection.js';
+import type { KongSchema } from './special/schemas.js';
 import { segment, type CallOptions, type Transport } from './transport.js';
 
 interface EnabledPluginsResponse {
@@ -239,9 +240,9 @@ export class PluginsApi extends PluginsResource {
   }
 
   /** Retrieves a plugin's config schema via the legacy endpoint (`GET /plugins/schema/{name}`). */
-  async schema(name: string, options?: CallOptions): Promise<unknown> {
+  async schema(name: string, options?: CallOptions): Promise<KongSchema> {
     const encoded = segment(name);
-    return this.transport.request<unknown>({
+    return this.transport.request<KongSchema>({
       method: 'GET',
       path: `/plugins/schema/${encoded}`,
       signal: options?.signal,
