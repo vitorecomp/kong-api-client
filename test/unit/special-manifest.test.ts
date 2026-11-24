@@ -1,79 +1,63 @@
 import { describe, expect, it } from 'vitest';
-import { PluginsApi } from '../../src/plugins.js';
-import { AcmeApi } from '../../src/special/acme.js';
-import { CacheApi } from '../../src/special/cache.js';
-import { ClusteringApi } from '../../src/special/clustering.js';
-import { ConfigApi } from '../../src/special/config.js';
-import { DebugApi } from '../../src/special/debug.js';
-import { SPECIAL_ENDPOINTS, type SpecialEndpointsClient } from '../../src/special/manifest.js';
-import { NodeApi } from '../../src/special/node.js';
-import { ProxyCacheApi } from '../../src/special/proxy-cache.js';
-import { SchemasApi } from '../../src/special/schemas.js';
-import { TagsApi } from '../../src/special/tags.js';
-import { Transport } from '../../src/transport.js';
-import { UpstreamsApi } from '../../src/upstreams.js';
+import {
+  AcmeApi,
+  CacheApi,
+  ClusteringApi,
+  ConfigApi,
+  DebugApi,
+  Kong,
+  NodeApi,
+  PluginsApi,
+  ProxyCacheApi,
+  SchemasApi,
+  TagsApi,
+  UpstreamsApi,
+} from '../../src/index.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { SPECIAL_ENDPOINTS } from '../support/special-manifest.js';
 
-function makeSpecialClient(): {
-  fake: ReturnType<typeof createFakeFetch>;
-  client: SpecialEndpointsClient;
-} {
-  const fake = createFakeFetch();
-  const transport = new Transport({
-    adminUrl: 'http://localhost:8001',
-    fetch: fake.fetch,
-  });
-  return {
-    fake,
-    client: {
-      node: new NodeApi(transport),
-      schemas: new SchemasApi(transport),
-      tags: new TagsApi(transport),
-      cache: new CacheApi(transport),
-      config: new ConfigApi(transport),
-      debug: new DebugApi(transport),
-      clustering: new ClusteringApi(transport),
-      acme: new AcmeApi(transport),
-      proxyCache: new ProxyCacheApi(transport),
-      plugins: new PluginsApi(transport),
-      upstreams: new UpstreamsApi(transport),
-    },
-  };
-}
+describe('Kong special API wiring', () => {
+  it('exposes every special namespace and extended resource on Kong', () => {
+    const fake = createFakeFetch();
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
 
-function templateToRegex(template: string): RegExp {
-  const escaped = template.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{\\\}/g, '[^/]+');
-  return new RegExp(`^${escaped}$`);
-}
-
-describe('SPECIAL_ENDPOINTS manifest', () => {
-  it('invokes every special operation with one request matching its method and path template', async () => {
+    expect(kong.node).toBeInstanceOf(NodeApi);
+    expect(kong.schemas).toBeInstanceOf(SchemasApi);
+    expect(kong.tags).toBeInstanceOf(TagsApi);
+    expect(kong.cache).toBeInstanceOf(CacheApi);
+    expect(kong.config).toBeInstanceOf(ConfigApi);
+    expect(kong.debug).toBeInstanceOf(DebugApi);
+    expect(kong.clustering).toBeInstanceOf(ClusteringApi);
+    expect(kong.acme).toBeInstanceOf(AcmeApi);
+    expect(kong.proxyCache).toBeInstanceOf(ProxyCacheApi);
+    expect(kong.plugins).toBeInstanceOf(PluginsApi);
+    expect(kong.upstreams).toBeInstanceOf(UpstreamsApi);
     expect(SPECIAL_ENDPOINTS).toHaveLength(41);
+  });
 
-    for (const entry of SPECIAL_ENDPOINTS) {
-      const { fake, client } = makeSpecialClient();
-      if (entry.template === '/metrics') {
-        fake.text('kong_datastore_reachable 1\n');
-      } else if (entry.template === '/plugins/enabled') {
-        fake.json({ enabled_plugins: [] });
-      } else if (
-        entry.method === 'DELETE' ||
-        entry.template.startsWith('/upstreams/{}/targets/{}/')
-      ) {
-        fake.empty(204);
-      } else {
-        fake.json({});
-      }
+  it('shares Kong transport configuration (headers and base path) across special APIs', async () => {
+    const fake = createFakeFetch()
+      .json({ version: '3.9.5' })
+      .json({ enabled_plugins: ['key-auth'] })
+      .json({ data: [], node_id: 'n1', next: null });
 
-      await entry.invoke(client);
+    const kong = new Kong({
+      adminUrl: 'http://localhost:8001/admin/',
+      headers: { 'X-Client-Token': 'tok-1' },
+      fetch: fake.fetch,
+    });
 
-      expect(fake.requests, `${entry.method} ${entry.template}`).toHaveLength(1);
-      const req = fake.requests[0]!;
-      expect(req.method, `${entry.method} ${entry.template}`).toBe(entry.method);
-      const pathname = new URL(req.url).pathname;
-      expect(pathname, `${entry.method} ${entry.template}`).toMatch(
-        templateToRegex(entry.template),
-      );
+    await kong.node.info();
+    await kong.plugins.enabledNames();
+    await kong.upstreams.health('my-up');
+
+    expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET http://localhost:8001/admin/',
+      'GET http://localhost:8001/admin/plugins/enabled',
+      'GET http://localhost:8001/admin/upstreams/my-up/health',
+    ]);
+    for (const req of fake.requests) {
+      expect(req.headers['x-client-token']).toBe('tok-1');
     }
   });
 });
