@@ -251,12 +251,28 @@ function checkDocsSite(siteDir = resolve(REPO_ROOT, 'docs-site')) {
 
   const navJsPath = resolve(siteDir, 'assets/navigation.js');
   const navEntriesByTitle = new Map();
+  const pluginNavByCategory = new Map();
   if (existsSync(navJsPath)) {
     const decodedNav = decodeTypeDocBundle(readFileSync(navJsPath, 'utf8'));
     if (decodedNav) {
       const navTree = JSON.parse(decodedNav);
       for (const entry of collectNavEntries(navTree)) {
         navEntriesByTitle.set(entry.text, entry.path);
+      }
+      const pluginsGroup = navTree.find((node) => node.text === 'Plugins');
+      if (!pluginsGroup || !Array.isArray(pluginsGroup.children)) {
+        errors.push("Missing 'Plugins' group in site navigation");
+      } else {
+        for (const catNode of pluginsGroup.children) {
+          if (typeof catNode.text === 'string' && Array.isArray(catNode.children)) {
+            const titles = new Set(
+              catNode.children
+                .filter((child) => typeof child.text === 'string')
+                .map((child) => child.text),
+            );
+            pluginNavByCategory.set(catNode.text, titles);
+          }
+        }
       }
     } else {
       errors.push('Could not decode assets/navigation.js');
@@ -298,6 +314,13 @@ function checkDocsSite(siteDir = resolve(REPO_ROOT, 'docs-site')) {
       foundPluginPages += 1;
       if (!navPath) {
         errors.push(`Plugin page '${pluginName}' (${meta.title}) is missing from site navigation`);
+      } else {
+        const categoryTitles = pluginNavByCategory.get(meta.category);
+        if (!categoryTitles || !categoryTitles.has(meta.title)) {
+          errors.push(
+            `Plugin page '${pluginName}' (${meta.title}) is not grouped under Plugins > ${meta.category} in site navigation`,
+          );
+        }
       }
     }
   }
