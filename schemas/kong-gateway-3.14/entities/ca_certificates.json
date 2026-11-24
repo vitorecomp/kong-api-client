@@ -1,0 +1,46 @@
+{
+  "fields": [
+    {
+      "id": {
+        "auto": true,
+        "type": "string",
+        "uuid": true
+      }
+    },
+    {
+      "created_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "integer"
+      }
+    },
+    {
+      "updated_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "integer"
+      }
+    },
+    {
+      "cert": {
+        "required": true,
+        "type": "string"
+      }
+    },
+    {
+      "cert_digest": {
+        "type": "string",
+        "unique": true
+      }
+    },
+    {
+      "tags": {
+        "elements": {
+          "required": true,
+          "type": "string"
+        },
+        "type": "set"
+      }
+    }
+  ]
+}

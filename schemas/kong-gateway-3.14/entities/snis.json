@@ -1,0 +1,48 @@
+{
+  "fields": [
+    {
+      "id": {
+        "auto": true,
+        "type": "string",
+        "uuid": true
+      }
+    },
+    {
+      "name": {
+        "required": true,
+        "type": "string",
+        "unique": true
+      }
+    },
+    {
+      "created_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "integer"
+      }
+    },
+    {
+      "updated_at": {
+        "auto": true,
+        "timestamp": true,
+        "type": "integer"
+      }
+    },
+    {
+      "tags": {
+        "elements": {
+          "required": true,
+          "type": "string"
+        },
+        "type": "set"
+      }
+    },
+    {
+      "certificate": {
+        "reference": "certificates",
+        "required": true,
+        "type": "foreign"
+      }
+    }
+  ]
+}
