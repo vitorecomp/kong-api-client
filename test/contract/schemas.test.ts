@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { RESOURCE_TEMPLATES } from '../../src/generated/resources.js';
 
 interface NestedOrSingleDecl {
   path: string;
@@ -76,7 +77,7 @@ function intersection(a: ReadonlySet<string>, b: ReadonlySet<string>): string[] 
   return [...a].filter((item) => b.has(item));
 }
 
-describe('schema declarations', () => {
+describe('schema declarations and generated resource templates', () => {
   const resourcesFile = readSchemaJson<ResourcesFile>('../../schemas/resources.json');
   const endpointsFile = readSchemaJson<EndpointsFile>('../../schemas/endpoints.json');
   const pluginCategoriesFile = readSchemaJson<PluginCategoriesFile>(
@@ -85,17 +86,19 @@ describe('schema declarations', () => {
   const endpoints39 = readSchemaJson<string[]>('../../schemas/kong-3.9/endpoints.json');
   const endpoints314 = readSchemaJson<string[]>('../../schemas/kong-gateway-3.14/endpoints.json');
 
-  it('derives unique resource templates that are pairwise disjoint from special and excluded endpoints', () => {
+  it('matches RESOURCE_TEMPLATES to schemas/resources.json and keeps regular, special, and excluded disjoint', () => {
     const derivedList = deriveResourceTemplates(resourcesFile.resources);
-    const derivedSet = new Set(derivedList);
-    expect(derivedList.length).toBe(derivedSet.size);
-    expect(derivedList).toHaveLength(89);
+    expect(RESOURCE_TEMPLATES).toEqual(derivedList);
+    expect(RESOURCE_TEMPLATES).toHaveLength(89);
+
+    const resourceSet = new Set(RESOURCE_TEMPLATES);
+    expect(RESOURCE_TEMPLATES.length).toBe(resourceSet.size);
 
     const specialSet = new Set(Object.keys(endpointsFile.special));
     const excludedSet = new Set(Object.keys(endpointsFile.excluded));
 
-    expect(intersection(derivedSet, specialSet)).toEqual([]);
-    expect(intersection(derivedSet, excludedSet)).toEqual([]);
+    expect(intersection(resourceSet, specialSet)).toEqual([]);
+    expect(intersection(resourceSet, excludedSet)).toEqual([]);
     expect(intersection(specialSet, excludedSet)).toEqual([]);
 
     for (const [template, entry] of Object.entries(endpointsFile.special)) {
@@ -104,21 +107,19 @@ describe('schema declarations', () => {
     }
   });
 
-  it('accounts for every recorded kong-3.9 endpoint via regular, special, or excluded declarations', () => {
-    const regularTemplates = deriveResourceTemplates(resourcesFile.resources);
+  it('accounts for every recorded kong-3.9 endpoint via RESOURCE_TEMPLATES, special, and excluded', () => {
     const specialTemplates = Object.keys(endpointsFile.special);
     const excludedTemplates = Object.keys(endpointsFile.excluded);
 
-    const declared = [...regularTemplates, ...specialTemplates, ...excludedTemplates].sort();
+    const declared = [...RESOURCE_TEMPLATES, ...specialTemplates, ...excludedTemplates].sort();
     const recorded39 = endpoints39.map(normalizeEndpointTemplate).sort();
 
     expect(declared).toEqual(recorded39);
   });
 
-  it('has every regular and special template in the kong-gateway-3.14 recording', () => {
-    const regularTemplates = deriveResourceTemplates(resourcesFile.resources);
+  it('has every supported template (RESOURCE_TEMPLATES and special) in the kong-gateway-3.14 recording', () => {
     const specialTemplates = Object.keys(endpointsFile.special);
-    const supported = [...regularTemplates, ...specialTemplates];
+    const supported = [...RESOURCE_TEMPLATES, ...specialTemplates];
 
     const recorded314Set = new Set(endpoints314.map(normalizeEndpointTemplate));
     const missingIn314 = supported.filter((template) => !recorded314Set.has(template));

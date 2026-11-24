@@ -1,10 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type {
   AclInput,
+  OAuth2TokenInput,
   Plugin,
   PluginInput,
   Service,
   ServiceInput,
+  SniInput,
   TargetInput,
 } from '../../src/generated/entities.js';
 import {
@@ -15,6 +17,9 @@ import {
   type PluginName,
   type ProxyCacheConfig,
 } from '../../src/generated/plugins.js';
+import { KongResources } from '../../src/generated/resources.js';
+import { Transport } from '../../src/transport.js';
+import { createFakeFetch } from '../support/fake-fetch.js';
 
 describe('generated entity and plugin types', () => {
   it('types ServiceInput to accept shorthand url or host and reject invalid fields', () => {
@@ -111,16 +116,39 @@ describe('generated entity and plugin types', () => {
     expect(invalid.route_type).toBe('llm/v1/chat');
   });
 
-  it('maps foreign references by id or name, or username for consumers', () => {
+  it('maps foreign references according to target entity key capabilities', () => {
+    // Entities with a unique `name` accept `{ id }` or `{ name }`.
     const target: TargetInput = {
       upstream: { name: 'backend' },
       target: '127.0.0.1:8080',
     };
+    // Consumers accept `{ id }` or `{ username }`.
     const acl: AclInput = {
       consumer: { username: 'alice' },
       group: 'admins',
     };
-    expect([target.target, acl.group]).toEqual(['127.0.0.1:8080', 'admins']);
+    // Certificates have no name field, so only `{ id }` is accepted.
+    expectTypeOf<ServiceInput['client_certificate']>().toEqualTypeOf<
+      { id: string } | null | undefined
+    >();
+    expectTypeOf<SniInput['certificate']>().toEqualTypeOf<{ id: string }>();
+    // OAuth2 credentials do not have a unique name, and consumer_groups has no recording.
+    expectTypeOf<OAuth2TokenInput['credential']>().toEqualTypeOf<{ id: string }>();
+    expectTypeOf<PluginInput['consumer_group']>().toEqualTypeOf<
+      { id: string } | null | undefined
+    >();
+
+    const badServiceCert: ServiceInput = {
+      host: 'example.com',
+      // @ts-expect-error certificates cannot be referenced by name
+      client_certificate: { name: 'my-cert' },
+    };
+    const badSniCert: SniInput = {
+      name: 'example.com',
+      // @ts-expect-error certificates cannot be referenced by name
+      certificate: { name: 'my-cert' },
+    };
+    expect([target.target, acl.group, badServiceCert.host, badSniCert.name]).toHaveLength(4);
   });
 
   it('exposes accurate PLUGINS scope and target metadata', () => {
@@ -128,5 +156,42 @@ describe('generated entity and plugin types', () => {
     expect(PLUGINS.acme.scopes).toEqual(['global']);
     expect(PLUGINS['http-log'].targets).toEqual(['kong-3.9', 'kong-gateway-3.14']);
     expectTypeOf<keyof typeof PLUGINS>().toEqualTypeOf<PluginName>();
+  });
+
+  it('generates KongResources with nested inputs, PluginCollection, and no top-level targets', async () => {
+    const fake = createFakeFetch();
+    const transport = new Transport({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const kong = new KongResources(transport);
+
+    // KongResources must not expose top-level `targets`.
+    expectTypeOf<'targets'>().not.toExtend<keyof KongResources>();
+    expect('targets' in kong).toBe(false);
+    // @ts-expect-error targets is nested-only and absent from KongResources
+    const noTargets: unknown = kong.targets;
+    expect(noTargets).toBeUndefined();
+
+    fake
+      .json({ id: 't-1', target: 'a:80', upstream: { id: 'u' } }, 201)
+      .json({ id: 'r-1', paths: ['/x'] }, 201)
+      .json({ id: 'k-1', key: 'secret', consumer: { id: 'c' } }, 201)
+      .json({ id: 'p-1', name: 'http-log', config: { http_endpoint: 'https://x' } }, 201);
+
+    await kong.upstreams.targets('u').create({ target: 'a:80' });
+    await kong.services.routes('s').create({ paths: ['/x'] });
+    await kong.consumers.keyAuth('c').create({});
+    const plugin = await kong.services.plugins('s').create({
+      name: 'http-log',
+      config: { http_endpoint: 'https://x' },
+    });
+
+    expectTypeOf(plugin).toEqualTypeOf<Plugin<'http-log'>>();
+    expectTypeOf(plugin.config).toEqualTypeOf<HttpLogConfig>();
+
+    expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'POST http://localhost:8001/upstreams/u/targets',
+      'POST http://localhost:8001/services/s/routes',
+      'POST http://localhost:8001/consumers/c/key-auth',
+      'POST http://localhost:8001/services/s/plugins',
+    ]);
   });
 });
