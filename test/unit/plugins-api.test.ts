@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { KongError } from '../../src/errors.js';
+import { KongError, KongHttpError } from '../../src/errors.js';
 import type { Plugin } from '../../src/generated/entities.js';
 import type { HttpLogConfig } from '../../src/generated/plugins.js';
 import { PluginsResource } from '../../src/generated/resources.js';
-import { PluginsApi } from '../../src/plugins.js';
+import { findPluginOnScope, PluginsApi } from '../../src/plugins.js';
 import { Transport } from '../../src/transport.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
 
@@ -206,6 +206,390 @@ describe('PluginsApi', () => {
 
     await expect(plugins.enable('cors', { instanceName: '' })).rejects.toThrow(KongError);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  it('adopts an existing unnamed plugin on 409 for route, service, consumer, combined, and global scopes', async () => {
+    const svcId = '11111111-1111-4111-8111-111111111111';
+    const routeId = '22222222-2222-4222-8222-222222222222';
+    const consumerId = '33333333-3333-4333-8333-333333333333';
+
+    // 1. Route scope (also includes Kong 3.14 consumer_group: null in 409 fields)
+    {
+      const { fake, plugins } = makePluginsApi();
+      const existingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+      const adopted = {
+        id: existingId,
+        name: 'key-auth',
+        instance_name: 'key-auth.route.checkout',
+        route: { id: routeId },
+        service: null,
+        consumer: null,
+        config: { key_names: ['X-New-Key'] },
+      };
+      fake
+        .json(
+          {
+            name: 'unique constraint violation',
+            code: 5,
+            message: 'UNIQUE violation detected',
+            fields: {
+              name: 'key-auth',
+              service: null,
+              route: { id: routeId },
+              consumer: null,
+              consumer_group: null,
+            },
+          },
+          409,
+        )
+        .json({
+          data: [
+            // Same name & route, different consumer -> must be skipped
+            {
+              id: 'other-id',
+              name: 'key-auth',
+              instance_name: null,
+              service: null,
+              route: { id: routeId },
+              consumer: { id: consumerId },
+            },
+            // Exact scope match
+            {
+              id: existingId,
+              name: 'key-auth',
+              instance_name: null,
+              service: null,
+              route: { id: routeId },
+              consumer: null,
+            },
+          ],
+          next: null,
+        })
+        .json(adopted);
+
+      const controller = new AbortController();
+      const result = await plugins.enable('key-auth', {
+        on: { route: 'checkout' },
+        config: { key_names: ['X-New-Key'] },
+        signal: controller.signal,
+      });
+
+      expect(result).toEqual(adopted);
+      expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+        'PUT http://localhost:8001/plugins/key-auth.route.checkout',
+        `GET http://localhost:8001/routes/${routeId}/plugins`,
+        `PUT http://localhost:8001/plugins/${existingId}`,
+      ]);
+      expect(fake.requests[2]?.json).toEqual({
+        name: 'key-auth',
+        instance_name: 'key-auth.route.checkout',
+        route: { name: 'checkout' },
+        config: { key_names: ['X-New-Key'] },
+      });
+      for (const req of fake.requests) {
+        expect(req.signal).toBeDefined();
+      }
+    }
+
+    // 2. Service scope
+    {
+      const { fake, plugins } = makePluginsApi();
+      const existingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+      fake
+        .json(
+          {
+            name: 'unique constraint violation',
+            fields: {
+              name: 'cors',
+              service: { id: svcId },
+              route: null,
+              consumer: null,
+            },
+          },
+          409,
+        )
+        .json({
+          data: [
+            {
+              id: existingId,
+              name: 'cors',
+              instance_name: null,
+              service: { id: svcId },
+              route: null,
+              consumer: null,
+            },
+          ],
+          next: null,
+        })
+        .json({ id: existingId, name: 'cors', instance_name: 'cors.service.billing', config: {} });
+
+      const result = await plugins.enable('cors', { on: { service: 'billing' } });
+      expect(result.id).toBe(existingId);
+      expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+        'PUT http://localhost:8001/plugins/cors.service.billing',
+        `GET http://localhost:8001/services/${svcId}/plugins`,
+        `PUT http://localhost:8001/plugins/${existingId}`,
+      ]);
+    }
+
+    // 3. Consumer scope
+    {
+      const { fake, plugins } = makePluginsApi();
+      const existingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+      fake
+        .json(
+          {
+            name: 'unique constraint violation',
+            fields: {
+              name: 'rate-limiting',
+              service: null,
+              route: null,
+              consumer: { id: consumerId },
+            },
+          },
+          409,
+        )
+        .json({
+          data: [
+            {
+              id: existingId,
+              name: 'rate-limiting',
+              instance_name: null,
+              service: null,
+              route: null,
+              consumer: { id: consumerId },
+            },
+          ],
+          next: null,
+        })
+        .json({
+          id: existingId,
+          name: 'rate-limiting',
+          instance_name: 'rate-limiting.consumer.alice',
+          config: { minute: 10 },
+        });
+
+      const result = await plugins.enable('rate-limiting', {
+        on: { consumer: 'alice' },
+        config: { minute: 10 },
+      });
+      expect(result.id).toBe(existingId);
+      expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+        'PUT http://localhost:8001/plugins/rate-limiting.consumer.alice',
+        `GET http://localhost:8001/consumers/${consumerId}/plugins`,
+        `PUT http://localhost:8001/plugins/${existingId}`,
+      ]);
+    }
+
+    // 4. Combined service + consumer scope (lists /services/{id}/plugins, ignores service-only plugin)
+    {
+      const { fake, plugins } = makePluginsApi();
+      const existingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4';
+      fake
+        .json(
+          {
+            name: 'unique constraint violation',
+            fields: {
+              name: 'rate-limiting',
+              service: { id: svcId },
+              route: null,
+              consumer: { id: consumerId },
+            },
+          },
+          409,
+        )
+        .json({
+          data: [
+            {
+              id: 'svc-only-id',
+              name: 'rate-limiting',
+              instance_name: null,
+              service: { id: svcId },
+              route: null,
+              consumer: null,
+            },
+            {
+              id: existingId,
+              name: 'rate-limiting',
+              instance_name: null,
+              service: { id: svcId },
+              route: null,
+              consumer: { id: consumerId },
+            },
+          ],
+          next: null,
+        })
+        .json({ id: existingId, name: 'rate-limiting', config: { minute: 5 } });
+
+      const result = await plugins.enable('rate-limiting', {
+        on: { service: 'billing', consumer: 'alice' },
+        config: { minute: 5 },
+      });
+      expect(result.id).toBe(existingId);
+      expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+        'PUT http://localhost:8001/plugins/rate-limiting.service.billing.consumer.alice',
+        `GET http://localhost:8001/services/${svcId}/plugins`,
+        `PUT http://localhost:8001/plugins/${existingId}`,
+      ]);
+    }
+
+    // 5. Global scope across multiple pages (skips scoped plugins with the same name)
+    {
+      const { fake, plugins } = makePluginsApi();
+      const existingId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5';
+      fake
+        .json(
+          {
+            name: 'unique constraint violation',
+            fields: {
+              name: 'prometheus',
+              service: null,
+              route: null,
+              consumer: null,
+            },
+          },
+          409,
+        )
+        .json({
+          data: [
+            {
+              id: 'scoped-prom',
+              name: 'prometheus',
+              instance_name: null,
+              service: { id: svcId },
+              route: null,
+              consumer: null,
+            },
+          ],
+          offset: 'page-2',
+          next: '/plugins?offset=page-2',
+        })
+        .json({
+          data: [
+            {
+              id: existingId,
+              name: 'prometheus',
+              instance_name: null,
+              service: null,
+              route: null,
+              consumer: null,
+            },
+          ],
+          next: null,
+        })
+        .json({ id: existingId, name: 'prometheus', instance_name: 'prometheus', config: {} });
+
+      const result = await plugins.enable('prometheus', {
+        config: { status_code_metrics: true },
+      });
+      expect(result.id).toBe(existingId);
+      expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+        'PUT http://localhost:8001/plugins/prometheus',
+        'GET http://localhost:8001/plugins',
+        'GET http://localhost:8001/plugins?offset=page-2',
+        `PUT http://localhost:8001/plugins/${existingId}`,
+      ]);
+    }
+  });
+
+  it('rethrows 409 on instance_name collision without attempting lookup', async () => {
+    const { fake, plugins } = makePluginsApi();
+    fake.json(
+      {
+        name: 'unique constraint violation',
+        code: 5,
+        message: 'UNIQUE violation detected on \'{instance_name="shared"}\'',
+        fields: { instance_name: 'shared' },
+      },
+      409,
+    );
+
+    await expect(
+      plugins.enable('correlation-id', {
+        on: { route: 'route-b' },
+        instanceName: 'shared',
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      expect(error).toBeInstanceOf(KongHttpError);
+      if (!(error instanceof KongHttpError)) {
+        return false;
+      }
+      expect(error.status).toBe(409);
+      expect(error.fields).toEqual({ instance_name: 'shared' });
+      return true;
+    });
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it('rethrows the original 409 error when scope lookup finds no matching plugin', async () => {
+    const { fake, plugins } = makePluginsApi();
+    const routeId = '22222222-2222-4222-8222-222222222222';
+    fake
+      .json(
+        {
+          name: 'unique constraint violation',
+          code: 5,
+          message: 'UNIQUE violation detected',
+          fields: {
+            name: 'key-auth',
+            service: null,
+            route: { id: routeId },
+            consumer: null,
+          },
+        },
+        409,
+      )
+      .json({ data: [], next: null });
+
+    await expect(plugins.enable('key-auth', { on: { route: routeId } })).rejects.toSatisfy(
+      (error: unknown) => {
+        expect(error).toBeInstanceOf(KongHttpError);
+        if (!(error instanceof KongHttpError)) {
+          return false;
+        }
+        expect(error.status).toBe(409);
+        expect(error.kongName).toBe('unique constraint violation');
+        expect(error.fields?.route).toEqual({ id: routeId });
+        return true;
+      },
+    );
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it('rethrows non-409 errors and non-scope 409 errors without lookup', async () => {
+    const { fake, plugins } = makePluginsApi();
+    fake
+      .json({ name: 'schema violation', message: 'invalid config' }, 400)
+      .json({ name: 'conflict', message: 'other 409' }, 409)
+      .json({ name: 'unique constraint violation', fields: { name: 'cors', route: 'bad' } }, 409);
+
+    await expect(plugins.enable('cors')).rejects.toMatchObject({ status: 400 });
+    await expect(plugins.enable('cors')).rejects.toMatchObject({ status: 409 });
+    await expect(plugins.enable('cors')).rejects.toMatchObject({ status: 409 });
+    expect(fake.requests).toHaveLength(3);
+  });
+
+  it('findPluginOnScope returns undefined when no plugin matches and normalizes omitted scope fields', async () => {
+    const { fake, plugins } = makePluginsApi();
+    fake.json({
+      data: [
+        {
+          id: 'p-1',
+          name: 'cors',
+          instance_name: null,
+          service: null,
+          route: null,
+          consumer: null,
+        },
+      ],
+      next: null,
+    });
+    const found = await findPluginOnScope(plugins, 'cors', {});
+    expect(found?.id).toBe('p-1');
+
+    fake.json({ data: [], next: null });
+    const missing = await findPluginOnScope(plugins, 'key-auth', { service: null });
+    expect(missing).toBeUndefined();
   });
 
   it('narrows config by plugin name and rejects unknown fields on known plugins at compile time', async () => {

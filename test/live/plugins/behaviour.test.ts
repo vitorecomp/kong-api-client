@@ -106,6 +106,114 @@ describe('live plugins: enable() and proxy behaviour', () => {
     }
   });
 
+  it('adopts existing unnamed plugins on route, global, and service+consumer scopes, and rejects 409 on cross-scope instance_name collision', async () => {
+    const routeA = await createEchoRoute('adopt-a');
+    const routeB = await createEchoRoute('adopt-b');
+    const consumerUsername = unique('adopt-user');
+    const sharedInstanceName = unique('shared-inst');
+
+    const createdPluginIds: string[] = [];
+    let consumerId: string | undefined;
+
+    try {
+      // 1. Route plugin created without instance_name -> adopted by enable()
+      const legacyRoutePlugin = await kong.routes.plugins(routeA.routeId).create({
+        name: 'correlation-id',
+        config: { header_name: 'X-Legacy-Route', echo_downstream: true },
+      });
+      createdPluginIds.push(legacyRoutePlugin.id);
+      expect(legacyRoutePlugin.instance_name).toBeNull();
+
+      const adoptedRoutePlugin = await kong.plugins.enable('correlation-id', {
+        on: { route: routeA.routeName },
+        config: { header_name: 'X-Adopted-Route', echo_downstream: false },
+      });
+      expect(adoptedRoutePlugin.id).toBe(legacyRoutePlugin.id);
+      expect(adoptedRoutePlugin.instance_name).toBe(`correlation-id.route.${routeA.routeName}`);
+      expect(adoptedRoutePlugin.config.header_name).toBe('X-Adopted-Route');
+      expect(adoptedRoutePlugin.config.echo_downstream).toBe(false);
+      expect(await kong.routes.plugins(routeA.routeId).all()).toHaveLength(1);
+
+      // 2. Global plugin created without instance_name -> adopted by enable()
+      const legacyGlobalPlugin = await kong.plugins.create({
+        name: 'correlation-id',
+        config: { header_name: 'X-Legacy-Global', echo_downstream: true },
+      });
+      createdPluginIds.push(legacyGlobalPlugin.id);
+      expect(legacyGlobalPlugin.instance_name).toBeNull();
+
+      const adoptedGlobalPlugin = await kong.plugins.enable('correlation-id', {
+        config: { header_name: 'X-Adopted-Global', echo_downstream: false },
+      });
+      expect(adoptedGlobalPlugin.id).toBe(legacyGlobalPlugin.id);
+      expect(adoptedGlobalPlugin.instance_name).toBe('correlation-id');
+      expect(adoptedGlobalPlugin.config.header_name).toBe('X-Adopted-Global');
+      expect(adoptedGlobalPlugin.config.echo_downstream).toBe(false);
+      expect(adoptedGlobalPlugin.service).toBeNull();
+      expect(adoptedGlobalPlugin.route).toBeNull();
+      expect(adoptedGlobalPlugin.consumer).toBeNull();
+
+      // 3. Service + consumer plugin created without instance_name -> adopted by enable()
+      const consumer = await kong.consumers.create({ username: consumerUsername });
+      consumerId = consumer.id;
+
+      const legacyScopedPlugin = await kong.services.plugins(routeA.serviceId).create({
+        name: 'rate-limiting',
+        consumer: { id: consumer.id },
+        config: { minute: 50, policy: 'local' },
+      });
+      createdPluginIds.push(legacyScopedPlugin.id);
+      expect(legacyScopedPlugin.instance_name).toBeNull();
+
+      const adoptedScopedPlugin = await kong.plugins.enable('rate-limiting', {
+        on: { service: routeA.serviceName, consumer: consumerUsername },
+        config: { minute: 20, policy: 'local' },
+      });
+      expect(adoptedScopedPlugin.id).toBe(legacyScopedPlugin.id);
+      expect(adoptedScopedPlugin.instance_name).toBe(
+        `rate-limiting.service.${routeA.serviceName}.consumer.${consumerUsername}`,
+      );
+      expect(adoptedScopedPlugin.config.minute).toBe(20);
+      expect(adoptedScopedPlugin.service?.id).toBe(routeA.serviceId);
+      expect(adoptedScopedPlugin.consumer?.id).toBe(consumer.id);
+      expect(adoptedScopedPlugin.route).toBeNull();
+
+      // 4. Explicit instance_name already used on another scope -> rejects with 409
+      const ownerPlugin = await kong.plugins.enable('response-transformer', {
+        on: { route: routeA.routeName },
+        instanceName: sharedInstanceName,
+        config: { add: { headers: ['X-Owner:a'] } },
+      });
+      createdPluginIds.push(ownerPlugin.id);
+
+      await expect(
+        kong.plugins.enable('response-transformer', {
+          on: { route: routeB.routeName },
+          instanceName: sharedInstanceName,
+          config: { add: { headers: ['X-Owner:b'] } },
+        }),
+      ).rejects.toSatisfy((error: unknown) => {
+        expect(error).toBeInstanceOf(KongHttpError);
+        if (!(error instanceof KongHttpError)) {
+          return false;
+        }
+        expect(error.status).toBe(409);
+        expect(error.kongName).toBe('unique constraint violation');
+        expect(error.fields).toHaveProperty('instance_name');
+        return true;
+      });
+    } finally {
+      for (const id of createdPluginIds.reverse()) {
+        await deleteIgnoringNotFound(() => kong.plugins.delete(id));
+      }
+      if (consumerId) {
+        await deleteIgnoringNotFound(() => kong.consumers.delete(consumerId!));
+      }
+      await routeB.cleanup();
+      await routeA.cleanup();
+    }
+  });
+
   it('pins instance_name character rules and sanitizes rejected ASCII chars in derived names', async () => {
     const consumerUsername = `${unique('user')}+ops@example.com`;
     const allowedInstanceName = `${unique('inst')}.a_b-c~café`;
