@@ -221,7 +221,7 @@ export async function runGenerate(options = {}) {
     },
     {
       relPath: 'test/support/endpoint-calls.ts',
-      raw: generateEndpointCallsSource(endpointCoverage),
+      raw: generateEndpointCallsSource(endpointCoverage, resourcesJson, entityContext),
     },
     {
       relPath: 'docs/endpoints.md',

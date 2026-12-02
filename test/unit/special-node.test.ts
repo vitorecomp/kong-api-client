@@ -9,6 +9,7 @@ import {
 } from '../../src/special/node.js';
 import { Transport } from '../../src/transport.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 function makeNodeApi() {
   const fake = createFakeFetch();
@@ -40,8 +41,7 @@ describe('NodeApi', () => {
     };
     fake.json(payload);
 
-    const controller = new AbortController();
-    const result = await node.info({ signal: controller.signal });
+    const result = await node.info();
 
     expect(result).toEqual(payload);
     expect(fake.requests).toHaveLength(1);
@@ -50,7 +50,6 @@ describe('NodeApi', () => {
       url: 'http://localhost:8001/',
       body: undefined,
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('fetches node status via GET /status', async () => {
@@ -75,15 +74,13 @@ describe('NodeApi', () => {
     };
     fake.json(payload);
 
-    const controller = new AbortController();
-    const result = await node.status({ signal: controller.signal });
+    const result = await node.status();
 
     expect(result).toEqual(payload);
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/status',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('fetches DNS status via GET /status/dns', async () => {
@@ -94,15 +91,13 @@ describe('NodeApi', () => {
     };
     fake.json(payload);
 
-    const controller = new AbortController();
-    const result = await node.dnsStatus({ signal: controller.signal });
+    const result = await node.dnsStatus();
 
     expect(result).toEqual(payload);
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/status/dns',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('fetches endpoint templates via GET /endpoints', async () => {
@@ -112,15 +107,13 @@ describe('NodeApi', () => {
     };
     fake.json(payload);
 
-    const controller = new AbortController();
-    const result = await node.endpoints({ signal: controller.signal });
+    const result = await node.endpoints();
 
     expect(result).toEqual(payload);
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/endpoints',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('fetches timer stats via GET /timers', async () => {
@@ -135,15 +128,13 @@ describe('NodeApi', () => {
     };
     fake.json(payload);
 
-    const controller = new AbortController();
-    const result = await node.timers({ signal: controller.signal });
+    const result = await node.timers();
 
     expect(result).toEqual(payload);
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/timers',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('fetches Prometheus metrics text via GET /metrics', async () => {
@@ -151,14 +142,23 @@ describe('NodeApi', () => {
     const metricsText = '# HELP kong_datastore_reachable\nkong_datastore_reachable 1\n';
     fake.text(metricsText);
 
-    const controller = new AbortController();
-    const result = await node.metrics({ signal: controller.signal });
+    const result = await node.metrics();
 
     expect(result).toBe(metricsText);
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/metrics',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
+  });
+
+  it('forwards AbortSignal on all NodeApi methods and rejects when pre-aborted', async () => {
+    const { fake, node } = makeNodeApi();
+
+    await expectAbortedCall(fake, (signal) => node.info({ signal }));
+    await expectAbortedCall(fake, (signal) => node.status({ signal }));
+    await expectAbortedCall(fake, (signal) => node.dnsStatus({ signal }));
+    await expectAbortedCall(fake, (signal) => node.endpoints({ signal }));
+    await expectAbortedCall(fake, (signal) => node.timers({ signal }));
+    await expectAbortedCall(fake, (signal) => node.metrics({ signal }));
   });
 });

@@ -122,15 +122,17 @@ describe('paginate and collectAll', () => {
     ]);
   });
 
-  it('exposes accurate public pagination types', () => {
-    expectTypeOf<Page<string>>().toEqualTypeOf<{
-      data: string[];
-      offset?: string;
-      next?: string | null;
-    }>();
-    expectTypeOf<'a'>().toExtend<TagFilter>();
-    expectTypeOf<readonly string[]>().toExtend<TagFilter>();
-    expectTypeOf<{ all: readonly string[] }>().toExtend<TagFilter>();
-    expectTypeOf<{ any: readonly string[] }>().toExtend<TagFilter>();
+  describe('type constraints (enforced by tsc)', () => {
+    it('exposes accurate public pagination types', () => {
+      expectTypeOf<Page<string>>().toEqualTypeOf<{
+        data: string[];
+        offset?: string;
+        next?: string | null;
+      }>();
+      expectTypeOf<'a'>().toExtend<TagFilter>();
+      expectTypeOf<readonly string[]>().toExtend<TagFilter>();
+      expectTypeOf<{ all: readonly string[] }>().toExtend<TagFilter>();
+      expectTypeOf<{ any: readonly string[] }>().toExtend<TagFilter>();
+    });
   });
 });

@@ -215,8 +215,8 @@ describe('generated endpoint coverage page contract', () => {
     }
   });
 
-  it('compiles every documented call expression verbatim in test/support/endpoint-calls.ts', () => {
-    const compiledCalls = [...callsTs.matchAll(/^\s*await\s+(kong\.[^;]+);$/gm)].map(
+  it('lists every documented call expression verbatim in test/support/endpoint-calls.ts (compiled by tsc)', () => {
+    const compiledCalls = [...callsTs.matchAll(/^\s*call:\s*\(kong\)\s*=>\s*(kong\..+),$/gm)].map(
       (match) => match[1]!,
     );
     const documentedCalls = servedRows.map((row) => row.call);

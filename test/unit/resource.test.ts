@@ -12,6 +12,7 @@ import {
   type UpstreamInput,
 } from '../../src/index.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 interface Widget {
   id: string;
@@ -180,59 +181,84 @@ describe('Collection', () => {
     await expect(widgets.find('offline')).rejects.toBeInstanceOf(KongConnectionError);
   });
 
-  it('forwards CallOptions.signal to transport requests', async () => {
+  it('forwards CallOptions.signal on all Collection methods and rejects when pre-aborted', async () => {
     const { fake, transport } = makeClient();
     const widgets = new Collection<Widget, WidgetInput>(transport, '/widgets');
-    const controller = new AbortController();
-    const reason = new Error('cancelled');
-    controller.abort(reason);
 
-    await expect(widgets.list(undefined, { signal: controller.signal })).rejects.toBe(reason);
-    await expect(widgets.get('w1', { signal: controller.signal })).rejects.toBe(reason);
-    await expect(widgets.find('w1', { signal: controller.signal })).rejects.toBe(reason);
-    await expect(widgets.create({ name: 'w1' }, { signal: controller.signal })).rejects.toBe(
-      reason,
-    );
-    await expect(
-      widgets.update('w1', { enabled: false }, { signal: controller.signal }),
-    ).rejects.toBe(reason);
-    await expect(widgets.upsert('w1', { name: 'w1' }, { signal: controller.signal })).rejects.toBe(
-      reason,
-    );
-    await expect(widgets.delete('w1', { signal: controller.signal })).rejects.toBe(reason);
-    expect(fake.requests).toHaveLength(0);
+    await expectAbortedCall(fake, (signal) => widgets.list(undefined, { signal }));
+    await expectAbortedCall(fake, (signal) => widgets.iterate(undefined, { signal }).next());
+    await expectAbortedCall(fake, (signal) => widgets.all(undefined, { signal }));
+    await expectAbortedCall(fake, (signal) => widgets.get('w1', { signal }));
+    await expectAbortedCall(fake, (signal) => widgets.find('w1', { signal }));
+    await expectAbortedCall(fake, (signal) => widgets.create({ name: 'w1' }, { signal }));
+    await expectAbortedCall(fake, (signal) => widgets.update('w1', { enabled: false }, { signal }));
+    await expectAbortedCall(fake, (signal) => widgets.upsert('w1', { name: 'w1' }, { signal }));
+    await expectAbortedCall(fake, (signal) => widgets.delete('w1', { signal }));
   });
 
-  it('enforces input and pagination types at compile time', () => {
-    const { transport } = makeClient();
+  it('stops iterate() before the next page when AbortSignal aborts between pages', async () => {
+    const controller = new AbortController();
+    const reason = new Error('stopped after page 1');
+    const { fake, transport } = makeClient();
+    fake.handler(() => {
+      controller.abort(reason);
+      return new Response(
+        JSON.stringify({
+          data: [{ id: '1', name: 'w1', enabled: true }],
+          offset: 'page-2',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
     const widgets = new Collection<Widget, WidgetInput>(transport, '/widgets');
 
-    expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['list']>>().toEqualTypeOf<
-      Promise<Page<Widget>>
-    >();
-    expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['iterate']>>().toEqualTypeOf<
-      AsyncGenerator<Widget, void, undefined>
-    >();
-    expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['all']>>().toEqualTypeOf<
-      Promise<Widget[]>
-    >();
-    expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['find']>>().toEqualTypeOf<
-      Promise<Widget | undefined>
-    >();
+    const seen: string[] = [];
+    let caught: unknown;
+    try {
+      for await (const widget of widgets.iterate(undefined, { signal: controller.signal })) {
+        seen.push(widget.id);
+      }
+    } catch (error) {
+      caught = error;
+    }
 
-    const typeChecks = () => {
-      // @ts-expect-error offset is not accepted by iterate()
-      void widgets.iterate({ offset: 'abc' });
-      // @ts-expect-error offset is not accepted by all()
-      void widgets.all({ offset: 'abc' });
-      // @ts-expect-error name is required on create()
-      void widgets.create({ enabled: true });
-      // @ts-expect-error name is required on upsert()
-      void widgets.upsert('w1', { enabled: true });
-      // Partial input is allowed on update()
-      void widgets.update('w1', { enabled: false });
-    };
-    expect(typeof typeChecks).toBe('function');
+    expect(seen).toEqual(['1']);
+    expect(caught).toBe(reason);
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  describe('Collection type constraints (enforced by tsc)', () => {
+    it('enforces input and pagination types at compile time', () => {
+      const { transport } = makeClient();
+      const widgets = new Collection<Widget, WidgetInput>(transport, '/widgets');
+
+      expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['list']>>().toEqualTypeOf<
+        Promise<Page<Widget>>
+      >();
+      expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['iterate']>>().toEqualTypeOf<
+        AsyncGenerator<Widget, void, undefined>
+      >();
+      expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['all']>>().toEqualTypeOf<
+        Promise<Widget[]>
+      >();
+      expectTypeOf<ReturnType<Collection<Widget, WidgetInput>['find']>>().toEqualTypeOf<
+        Promise<Widget | undefined>
+      >();
+
+      const typeChecks = () => {
+        // @ts-expect-error offset is not accepted by iterate()
+        void widgets.iterate({ offset: 'abc' });
+        // @ts-expect-error offset is not accepted by all()
+        void widgets.all({ offset: 'abc' });
+        // @ts-expect-error name is required on create()
+        void widgets.create({ enabled: true });
+        // @ts-expect-error name is required on upsert()
+        void widgets.upsert('w1', { enabled: true });
+        // Partial input is allowed on update()
+        void widgets.update('w1', { enabled: false });
+      };
+      expect(typeof typeChecks).toBe('function');
+    });
   });
 });
 
@@ -292,46 +318,40 @@ describe('Singleton', () => {
     await expect(singleton.find()).rejects.toBeInstanceOf(KongConnectionError);
   });
 
-  it('forwards CallOptions.signal to transport requests', async () => {
+  it('forwards CallOptions.signal on all Singleton methods and rejects when pre-aborted', async () => {
     const { fake, transport } = makeClient();
     const singleton = new Singleton<Widget, WidgetInput>(transport, '/routes/r1/service');
-    const controller = new AbortController();
-    const reason = new Error('aborted');
-    controller.abort(reason);
 
-    await expect(singleton.get({ signal: controller.signal })).rejects.toBe(reason);
-    await expect(singleton.find({ signal: controller.signal })).rejects.toBe(reason);
-    await expect(singleton.update({ enabled: false }, { signal: controller.signal })).rejects.toBe(
-      reason,
-    );
-    await expect(singleton.upsert({ name: 's1' }, { signal: controller.signal })).rejects.toBe(
-      reason,
-    );
-    expect(fake.requests).toHaveLength(0);
+    await expectAbortedCall(fake, (signal) => singleton.get({ signal }));
+    await expectAbortedCall(fake, (signal) => singleton.find({ signal }));
+    await expectAbortedCall(fake, (signal) => singleton.update({ enabled: false }, { signal }));
+    await expectAbortedCall(fake, (signal) => singleton.upsert({ name: 's1' }, { signal }));
   });
 
-  it('enforces input types at compile time', () => {
-    const { transport } = makeClient();
-    const singleton = new Singleton<Widget, WidgetInput>(transport, '/routes/r1/service');
+  describe('Singleton type constraints (enforced by tsc)', () => {
+    it('enforces input types at compile time', () => {
+      const { transport } = makeClient();
+      const singleton = new Singleton<Widget, WidgetInput>(transport, '/routes/r1/service');
 
-    expectTypeOf<ReturnType<Singleton<Widget, WidgetInput>['get']>>().toEqualTypeOf<
-      Promise<Widget>
-    >();
-    expectTypeOf<ReturnType<Singleton<Widget, WidgetInput>['find']>>().toEqualTypeOf<
-      Promise<Widget | undefined>
-    >();
+      expectTypeOf<ReturnType<Singleton<Widget, WidgetInput>['get']>>().toEqualTypeOf<
+        Promise<Widget>
+      >();
+      expectTypeOf<ReturnType<Singleton<Widget, WidgetInput>['find']>>().toEqualTypeOf<
+        Promise<Widget | undefined>
+      >();
 
-    const typeChecks = () => {
-      // @ts-expect-error name is required on upsert()
-      void singleton.upsert({ enabled: true });
-      // Partial input is allowed on update()
-      void singleton.update({ enabled: false });
-    };
-    expect(typeof typeChecks).toBe('function');
+      const typeChecks = () => {
+        // @ts-expect-error name is required on upsert()
+        void singleton.upsert({ enabled: true });
+        // Partial input is allowed on update()
+        void singleton.update({ enabled: false });
+      };
+      expect(typeof typeChecks).toBe('function');
+    });
   });
 });
 
-describe('Patch<T>', () => {
+describe('Patch<T> type constraints (enforced by tsc)', () => {
   it('merges nested records recursively while keeping arrays, maps, primitives, and nullability intact', () => {
     interface NestedInput {
       requiredTop: string;

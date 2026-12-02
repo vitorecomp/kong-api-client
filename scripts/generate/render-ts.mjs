@@ -11,10 +11,15 @@ import {
   resourceClassName,
 } from './escaping.mjs';
 import {
+  ENTITY_INPUT_OVERRIDES,
   buildFieldJsDocLines,
   collectSchemaPathsByType,
   fieldsArrayToMap,
   findForeignFieldsReferencing,
+  isAbstractOrEmptyRecord,
+  isRequiredInInput,
+  mergeFieldMaps,
+  mergeOneOf,
   renderRecordMembers,
 } from './schema.mjs';
 
@@ -679,11 +684,111 @@ const SPECIAL_CALL_PLACEHOLDERS = [
 ];
 
 /**
- * Renders `test/support/endpoint-calls.ts`.
- * @param {EndpointCoverageData} coverageData
+ * Returns a TypeScript expression representing a minimal valid placeholder value for a schema field.
+ * @param {import('./schema.mjs').SchemaFieldDef | undefined} def39
+ * @param {import('./schema.mjs').SchemaFieldDef | undefined} def314
+ * @param {boolean} insideSingleTarget
  * @returns {string}
  */
-export function generateEndpointCallsSource(coverageData) {
+function buildPlaceholderValueLiteral(def39, def314, insideSingleTarget) {
+  if (def39?.type && def314?.type && def39.type !== def314.type) {
+    return buildPlaceholderValueLiteral(def39, undefined, true);
+  }
+  const sole = def39 ?? def314;
+  switch (sole?.type) {
+    case 'string': {
+      const merged = mergeOneOf(def39?.one_of, def314?.one_of);
+      if (merged && merged.values.length > 0 && merged.values[0] !== undefined) {
+        return formatLiteral(merged.values[0]);
+      }
+      return "'example'";
+    }
+    case 'integer':
+    case 'number': {
+      const merged = mergeOneOf(def39?.one_of, def314?.one_of);
+      if (merged && merged.values.length > 0 && merged.values[0] !== undefined) {
+        return formatLiteral(merged.values[0]);
+      }
+      return '1';
+    }
+    case 'boolean':
+      return 'false';
+    case 'array':
+    case 'set':
+      return '[]';
+    case 'map':
+      return '{}';
+    case 'foreign':
+      return "{ id: 'example' }";
+    case 'record': {
+      if (isAbstractOrEmptyRecord(def39) && isAbstractOrEmptyRecord(def314)) {
+        return '{}';
+      }
+      const nextSingle = insideSingleTarget || def39 === undefined || def314 === undefined;
+      return buildRequiredRecordLiteral(def39, def314, nextSingle, {});
+    }
+    default:
+      return "'example'";
+  }
+}
+
+/**
+ * Renders a TypeScript object literal containing minimal values for all required input properties.
+ * @param {import('./schema.mjs').SchemaFieldDef | undefined} rec39
+ * @param {import('./schema.mjs').SchemaFieldDef | undefined} rec314
+ * @param {boolean} insideSingleTarget
+ * @param {{ entityName?: string; isTopLevelEntity?: boolean }} options
+ * @returns {string}
+ */
+function buildRequiredRecordLiteral(rec39, rec314, insideSingleTarget, options) {
+  const { entityName = undefined, isTopLevelEntity = false } = options;
+  const overrides = isTopLevelEntity && entityName ? ENTITY_INPUT_OVERRIDES[entityName] : undefined;
+  const parentSingleTarget = insideSingleTarget || rec39 === undefined || rec314 === undefined;
+  const regularFields = mergeFieldMaps(rec39?.fields, rec314?.fields);
+  /** @type {string[]} */
+  const props = [];
+
+  for (const { name, def39, def314 } of regularFields) {
+    if (isTopLevelEntity && (name === 'created_at' || name === 'updated_at')) {
+      continue;
+    }
+    if (isTopLevelEntity && entityName === 'plugins' && name === 'name') {
+      props.push(`${formatPropName(name)}: 'example'`);
+      continue;
+    }
+    if (isTopLevelEntity && entityName === 'plugins' && name === 'config') {
+      continue;
+    }
+
+    const forcedOptional =
+      (isTopLevelEntity && name === 'id') || Boolean(overrides?.makeOptional?.has(name));
+    if (forcedOptional || !isRequiredInInput(def39, def314, parentSingleTarget)) {
+      continue;
+    }
+
+    const fieldSingleTarget = parentSingleTarget || def39 === undefined || def314 === undefined;
+    props.push(
+      `${formatPropName(name)}: ${buildPlaceholderValueLiteral(def39, def314, fieldSingleTarget)}`,
+    );
+  }
+
+  return props.length > 0 ? `{ ${props.join(', ')} }` : '{}';
+}
+
+/**
+ * Renders `test/support/endpoint-calls.ts`.
+ * @param {EndpointCoverageData} coverageData
+ * @param {ResourcesJson} resourcesJson
+ * @param {EntityContext} entityContext
+ * @returns {string}
+ */
+export function generateEndpointCallsSource(coverageData, resourcesJson, entityContext) {
+  /** @type {Map<string, string>} */
+  const typeToEntity = new Map();
+  for (const def of Object.values(resourcesJson.resources)) {
+    typeToEntity.set(def.type, def.entity);
+  }
+
   /** @type {Set<string>} */
   const inputTypes = new Set();
   for (const section of coverageData.resourceSections) {
@@ -700,6 +805,7 @@ export function generateEndpointCallsSource(coverageData) {
   const usesLogLevel = activeSpecialPlaceholders.some(([ident]) => ident === 'level');
 
   const typeImports = [
+    'HttpMethod',
     'Kong',
     ...(usesLogLevel ? ['LogLevel'] : []),
     'Patch',
@@ -710,6 +816,20 @@ export function generateEndpointCallsSource(coverageData) {
     `${typeName}: ${typeName}Input;`,
     `${typeName}Patch: Patch<${typeName}Input>;`,
   ]);
+
+  const defaultInputFields = sortedTypes.flatMap((typeName) => {
+    const entityName = typeToEntity.get(typeName);
+    if (!entityName) {
+      throw new Error(`Missing entity mapping for input type "${typeName}"`);
+    }
+    const schema39 = entityContext.schemas39.get(entityName);
+    const schema314 = entityContext.schemas314.get(entityName);
+    const literal = buildRequiredRecordLiteral(schema39, schema314, false, {
+      entityName,
+      isTopLevelEntity: true,
+    });
+    return [`${typeName}: ${literal},`, `${typeName}Patch: {},`];
+  });
 
   /** @type {string[]} */
   const bodyBlocks = [];
@@ -725,30 +845,51 @@ export function generateEndpointCallsSource(coverageData) {
       }
       decls.push(`const input = inputs.${group.type};`);
       decls.push(`const patch = inputs.${group.type}Patch;`);
-      const statements = group.rows.map((row) => `await ${row.call};`);
-      bodyBlocks.push(`{\n${decls.join('\n')}\n${statements.join('\n')}\n}`);
+      const entries = group.rows.map(
+        (row) =>
+          `{\nmethod: ${formatLiteral(row.method)},\ntemplate: ${formatLiteral(row.normalized)},\ncall: (kong) => ${row.call},\n}`,
+      );
+      bodyBlocks.push(`{\n${decls.join('\n')}\ncalls.push(\n${entries.join(',\n')},\n);\n}`);
     }
   }
 
   const specialDecls = activeSpecialPlaceholders.map(([, decl]) => decl);
-  const specialStatements = coverageData.specialRows.map((row) => `await ${row.call};`);
-  bodyBlocks.push(`{\n${specialDecls.join('\n')}\n${specialStatements.join('\n')}\n}`);
+  const specialEntries = coverageData.specialRows.map(
+    (row) =>
+      `{\nmethod: ${formatLiteral(row.method)},\ntemplate: ${formatLiteral(row.normalized)},\ncall: (kong) => ${row.call},\n}`,
+  );
+  bodyBlocks.push(
+    `{\n${specialDecls.join('\n')}\ncalls.push(\n${specialEntries.join(',\n')},\n);\n}`,
+  );
 
   return (
     GENERATED_BANNER +
     `import type {\n${typeImports.join(',\n')},\n} from '../../src/index.js';\n\n` +
     '/** Typed placeholder inputs used to compile every endpoint call documented in `docs/endpoints.md`. */\n' +
     `export interface EndpointCallInputs {\n${inputInterfaceFields.join('\n')}\n}\n\n` +
+    '/** Single documented Admin API operation paired with its HTTP method, template, and typed call. */\n' +
+    'export interface EndpointCall {\n' +
+    'readonly method: HttpMethod;\n' +
+    'readonly template: string;\n' +
+    'readonly call: (kong: Kong) => Promise<unknown>;\n' +
+    '}\n\n' +
+    "const DEFAULT_PLACEHOLDER = 'example';\n\n" +
+    `const DEFAULT_INPUTS: EndpointCallInputs = {\n${defaultInputFields.join('\n')}\n};\n\n` +
     '/**\n' +
-    ' * Compile-time verification of every call expression listed in `docs/endpoints.md`.\n' +
-    ' * Not invoked at run time.\n' +
+    ' * Builds typed endpoint call entries for every operation listed in `docs/endpoints.md`.\n' +
     ' */\n' +
-    'export async function verifyEndpointCalls(\n' +
-    '  kong: Kong,\n' +
+    'export function buildEndpointCalls(\n' +
     '  placeholder: string,\n' +
     '  inputs: EndpointCallInputs,\n' +
-    '): Promise<void> {\n' +
-    `${bodyBlocks.join('\n\n')}\n` +
-    '}\n'
+    '): readonly EndpointCall[] {\n' +
+    'const calls: EndpointCall[] = [];\n\n' +
+    `${bodyBlocks.join('\n\n')}\n\n` +
+    'return calls;\n' +
+    '}\n\n' +
+    '/** Every documented Admin API operation ready to execute through {@link Kong}. */\n' +
+    'export const ENDPOINT_CALLS: readonly EndpointCall[] = buildEndpointCalls(\n' +
+    '  DEFAULT_PLACEHOLDER,\n' +
+    '  DEFAULT_INPUTS,\n' +
+    ');\n'
   );
 }

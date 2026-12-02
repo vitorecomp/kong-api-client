@@ -9,6 +9,7 @@ import {
 import { DebugApi, type LogLevelResponse } from '../../src/special/debug.js';
 import { Transport } from '../../src/transport.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 function makeTransport() {
   const fake = createFakeFetch();
@@ -27,22 +28,16 @@ describe('DebugApi', () => {
     const changed: LogLevelResponse = { message: 'log level changed' };
     fake.json(current).json(changed).json(changed).json(changed).json(changed);
 
-    const controller = new AbortController();
-    await expect(debug.getLogLevel({ signal: controller.signal })).resolves.toEqual(current);
+    await expect(debug.getLogLevel()).resolves.toEqual(current);
     await expect(debug.setLogLevel('info')).resolves.toEqual(changed);
-    await expect(
-      debug.setLogLevel('debug', { timeout: 30, signal: controller.signal }),
-    ).resolves.toEqual(changed);
+    await expect(debug.setLogLevel('debug', { timeout: 30 })).resolves.toEqual(changed);
     await expect(debug.setClusterLogLevel('warn')).resolves.toEqual(changed);
-    await expect(
-      debug.setClusterLogLevel('error', { timeout: 60, signal: controller.signal }),
-    ).resolves.toEqual(changed);
+    await expect(debug.setClusterLogLevel('error', { timeout: 60 })).resolves.toEqual(changed);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/debug/node/log-level',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
 
     expect(fake.requests[1]).toMatchObject({
       method: 'PUT',
@@ -54,7 +49,6 @@ describe('DebugApi', () => {
     expect(fake.requests[2]?.method).toBe('PUT');
     expect(nodeTimeoutUrl.pathname).toBe('/debug/node/log-level/debug');
     expect(nodeTimeoutUrl.searchParams.get('timeout')).toBe('30');
-    expect(fake.requests[2]?.signal).toBeDefined();
 
     expect(fake.requests[3]).toMatchObject({
       method: 'PUT',
@@ -66,7 +60,6 @@ describe('DebugApi', () => {
     expect(fake.requests[4]?.method).toBe('PUT');
     expect(clusterTimeoutUrl.pathname).toBe('/debug/cluster/log-level/error');
     expect(clusterTimeoutUrl.searchParams.get('timeout')).toBe('60');
-    expect(fake.requests[4]?.signal).toBeDefined();
   });
 
   it('encodes custom log levels and rejects empty strings', async () => {
@@ -80,6 +73,15 @@ describe('DebugApi', () => {
     await expect(debug.setLogLevel('')).rejects.toThrow(KongError);
     await expect(debug.setClusterLogLevel('')).rejects.toThrow(KongError);
     expect(fake.requests).toHaveLength(1);
+  });
+
+  it('forwards AbortSignal on all DebugApi methods and rejects when pre-aborted', async () => {
+    const { fake, transport } = makeTransport();
+    const debug = new DebugApi(transport);
+
+    await expectAbortedCall(fake, (signal) => debug.getLogLevel({ signal }));
+    await expectAbortedCall(fake, (signal) => debug.setLogLevel('info', { signal }));
+    await expectAbortedCall(fake, (signal) => debug.setClusterLogLevel('info', { signal }));
   });
 });
 
@@ -103,11 +105,8 @@ describe('ClusteringApi', () => {
     };
     fake.json(page).json(page);
 
-    const controller = new AbortController();
     await expect(clustering.dataPlanes()).resolves.toEqual(page);
-    await expect(
-      clustering.dataPlanes({ size: 50, offset: 'tok-1' }, { signal: controller.signal }),
-    ).resolves.toEqual(page);
+    await expect(clustering.dataPlanes({ size: 50, offset: 'tok-1' })).resolves.toEqual(page);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
@@ -117,7 +116,6 @@ describe('ClusteringApi', () => {
     expect(url.pathname).toBe('/clustering/data-planes');
     expect(url.searchParams.get('size')).toBe('50');
     expect(url.searchParams.get('offset')).toBe('tok-1');
-    expect(fake.requests[1]?.signal).toBeDefined();
   });
 
   it('fetches clustering status via GET /clustering/status', async () => {
@@ -133,13 +131,19 @@ describe('ClusteringApi', () => {
     };
     fake.json(status);
 
-    const controller = new AbortController();
-    await expect(clustering.status({ signal: controller.signal })).resolves.toEqual(status);
+    await expect(clustering.status()).resolves.toEqual(status);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/clustering/status',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
+  });
+
+  it('forwards AbortSignal on all ClusteringApi methods and rejects when pre-aborted', async () => {
+    const { fake, transport } = makeTransport();
+    const clustering = new ClusteringApi(transport);
+
+    await expectAbortedCall(fake, (signal) => clustering.dataPlanes(undefined, { signal }));
+    await expectAbortedCall(fake, (signal) => clustering.status({ signal }));
   });
 });

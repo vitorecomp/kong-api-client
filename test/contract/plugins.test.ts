@@ -35,6 +35,21 @@ const ALLOWED_STRUCTURE_ONLY_KEYS = new Set([
   'eq',
 ]);
 
+interface PluginSchemaFile {
+  fields?: Array<Record<string, { elements?: { one_of?: unknown[] } }>>;
+}
+
+function readTargetProtocols(relativePath: string): string[] {
+  const schema = readJson<PluginSchemaFile>(relativePath);
+  for (const fieldEntry of schema.fields ?? []) {
+    const protocolsField = fieldEntry.protocols;
+    if (protocolsField?.elements?.one_of) {
+      return protocolsField.elements.one_of.map(String);
+    }
+  }
+  return [];
+}
+
 function readJson<T>(relativePath: string): T {
   const raw = readFileSync(new URL(relativePath, import.meta.url), 'utf8');
   return JSON.parse(raw) as T;
@@ -134,6 +149,24 @@ describe('recorded schemas and generated plugins contract', () => {
     expect(generatedPluginsSource).toContain('export interface ReturnedPluginConfigs');
     expect(generatedPluginsSource).toContain('export type RequiredConfigPluginName');
     expect(generatedPluginsSource).toContain('export type ReturnedConfigOf<');
+  });
+
+  it('derives PLUGINS[name].protocols and protocolsByTarget directly from recorded target schemas', () => {
+    for (const pluginName of plugins39) {
+      const p39 = readTargetProtocols(`../../schemas/kong-3.9/plugins/${pluginName}.json`);
+      const p314 = readTargetProtocols(
+        `../../schemas/kong-gateway-3.14/plugins/${pluginName}.json`,
+      );
+      const set314 = new Set(p314);
+      const expectedCommon = p39.filter((protocol) => set314.has(protocol));
+
+      const info = PLUGINS[pluginName as PluginName];
+      expect(info.protocolsByTarget, `${pluginName}.protocolsByTarget`).toEqual({
+        'kong-3.9': p39,
+        'kong-gateway-3.14': p314,
+      });
+      expect(info.protocols, `${pluginName}.protocols`).toEqual(expectedCommon);
+    }
   });
 
   it('keeps kong-gateway-3.14 restricted to the exact 45 plugins and 21 entities of kong-3.9', () => {

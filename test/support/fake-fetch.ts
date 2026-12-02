@@ -28,6 +28,27 @@ export type FakeFetchHandler = (
   init?: RequestInit,
 ) => Response | Promise<Response>;
 
+/** Options when creating a {@link FakeFetch} instance. */
+export interface FakeFetchOptions {
+  /** Whether the global test hook tracks this instance for unexpected requests and leftover responses. Default `true`. */
+  track?: boolean;
+}
+
+/** Error thrown by {@link FakeFetch} when a request arrives while the response queue is empty. */
+export class UnexpectedFakeRequestError extends Error {
+  /** Uppercase HTTP method of the unexpected request. */
+  readonly method: string;
+  /** Normalized URL of the unexpected request. */
+  readonly url: string;
+
+  constructor(method: string, url: string) {
+    super(`FakeFetch: unexpected request ${method} ${url} (response queue is empty)`);
+    this.name = 'UnexpectedFakeRequestError';
+    this.method = method;
+    this.url = url;
+  }
+}
+
 type QueueEntry =
   | { kind: 'response'; response: Response }
   | { kind: 'error'; error: unknown }
@@ -35,12 +56,47 @@ type QueueEntry =
 
 function extractUrl(input: string | URL | Request): string {
   if (typeof input === 'string') {
-    return input;
+    return new URL(input).href;
   }
   if (input instanceof URL) {
-    return input.toString();
+    return input.href;
   }
-  return input.url;
+  return new URL(input.url).href;
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+}
+
+async function resolveResponseWithAbort(
+  response: Response,
+  signal: AbortSignal,
+): Promise<Response> {
+  if (signal.aborted) {
+    throw abortReason(signal);
+  }
+
+  const outcome = await new Promise<
+    { aborted: false; response: Response } | { aborted: true; reason: unknown }
+  >((resolve) => {
+    const onAbort = (): void => {
+      resolve({ aborted: true, reason: abortReason(signal) });
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void Promise.resolve().then(() => {
+      signal.removeEventListener('abort', onAbort);
+      if (signal.aborted) {
+        resolve({ aborted: true, reason: abortReason(signal) });
+      } else {
+        resolve({ aborted: false, response });
+      }
+    });
+  });
+
+  if (outcome.aborted) {
+    throw outcome.reason;
+  }
+  return outcome.response;
 }
 
 function extractHeaders(input: string | URL | Request, init?: RequestInit): Record<string, string> {
@@ -75,6 +131,8 @@ function extractBody(init?: RequestInit): { body: string | undefined; json: unkn
   return { body: undefined, json: undefined };
 }
 
+const trackedFakeFetches = new Set<FakeFetch>();
+
 /**
  * Stand-in `fetch` implementation for unit and contract tests.
  * Returns queued responses in FIFO order and records every incoming request.
@@ -82,7 +140,20 @@ function extractBody(init?: RequestInit): { body: string | undefined; json: unkn
 export class FakeFetch {
   /** All requests received by this fake fetch, in call order. */
   readonly requests: RecordedFetchRequest[] = [];
+  /** Requests that arrived while the response queue was empty. */
+  readonly unexpectedRequests: RecordedFetchRequest[] = [];
   private readonly queue: QueueEntry[] = [];
+
+  constructor(options?: FakeFetchOptions) {
+    if (options?.track !== false) {
+      trackedFakeFetches.add(this);
+    }
+  }
+
+  /** Number of queued entries not yet consumed by incoming requests. */
+  get pendingCount(): number {
+    return this.queue.length;
+  }
 
   /** `fetch`-compatible function bound to this instance. */
   readonly fetch: typeof globalThis.fetch = async (input, init) => {
@@ -106,7 +177,8 @@ export class FakeFetch {
 
     const entry = this.queue.shift();
     if (!entry) {
-      throw new Error(`FakeFetch: unexpected request ${method} ${url} (response queue is empty)`);
+      this.unexpectedRequests.push(recorded);
+      throw new UnexpectedFakeRequestError(method, url);
     }
 
     if (entry.kind === 'error') {
@@ -114,6 +186,10 @@ export class FakeFetch {
     }
     if (entry.kind === 'handler') {
       return await entry.handler(recorded, init);
+    }
+    const abortSignal = signal ?? (input instanceof Request ? input.signal : undefined);
+    if (abortSignal) {
+      return await resolveResponseWithAbort(entry.response, abortSignal);
     }
     return entry.response;
   };
@@ -195,6 +271,34 @@ export class FakeFetch {
 }
 
 /** Creates a new {@link FakeFetch} instance. */
-export function createFakeFetch(): FakeFetch {
-  return new FakeFetch();
+export function createFakeFetch(options?: FakeFetchOptions): FakeFetch {
+  return new FakeFetch(options);
+}
+
+/** Asserts that each given {@link FakeFetch} received no unexpected requests and has an empty queue. */
+export function assertFakeFetchesClean(fakes: Iterable<FakeFetch>): void {
+  const issues: string[] = [];
+  for (const fake of fakes) {
+    if (fake.unexpectedRequests.length > 0) {
+      const summary = fake.unexpectedRequests.map((req) => `${req.method} ${req.url}`).join(', ');
+      issues.push(
+        `FakeFetch received ${fake.unexpectedRequests.length} unexpected request(s): ${summary}`,
+      );
+    }
+    if (fake.pendingCount > 0) {
+      issues.push(
+        `FakeFetch has ${fake.pendingCount} leftover queued response(s) that were never consumed`,
+      );
+    }
+  }
+  if (issues.length > 0) {
+    throw new Error(issues.join('\n'));
+  }
+}
+
+/** Drains all tracked {@link FakeFetch} instances created in the current test and verifies cleanliness. */
+export function verifyTrackedFakeFetches(): void {
+  const fakes = [...trackedFakeFetches];
+  trackedFakeFetches.clear();
+  assertFakeFetchesClean(fakes);
 }

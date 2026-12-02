@@ -171,8 +171,7 @@ describe('diffEntity comparison rules', () => {
     expect(shorter.fields).toEqual(['paths']);
   });
 
-  it('compares top-level sets, sets of records, nested array sets, and map-value sets without order', () => {
-    // Top-level set (protocols)
+  it('compares top-level sets without order and ignores duplicates', () => {
     const setEqual = diffEntity(
       { protocols: ['https', 'http'] },
       { protocols: ['http', 'https'], tags: [MANAGED] },
@@ -187,15 +186,31 @@ describe('diffEntity comparison rules', () => {
     );
     expect(setDiff.fields).toEqual(['protocols']);
 
-    // Duplicate items in desired set equal deduplicated stored set
     const setDup = diffEntity(
       { methods: ['GET', 'GET', 'POST'] },
       { methods: ['POST', 'GET'], tags: [MANAGED] },
       { managedTag: MANAGED, setFields: ['methods'] },
     );
     expect(setDup.fields).toEqual([]);
+  });
 
-    // Set of records (e.g. routes.sources) with partial fields in either order
+  it('treats scalar sets of unequal cardinality as changed in both subset and superset directions', () => {
+    const extraStored = diffEntity(
+      { methods: ['GET'] },
+      { methods: ['GET', 'POST'], tags: [MANAGED] },
+      { managedTag: MANAGED, setFields: ['methods'] },
+    );
+    expect(extraStored).toEqual({ fields: ['methods'], patch: { methods: ['GET'] } });
+
+    const extraDesired = diffEntity(
+      { methods: ['GET', 'POST'] },
+      { methods: ['GET'], tags: [MANAGED] },
+      { managedTag: MANAGED, setFields: ['methods'] },
+    );
+    expect(extraDesired).toEqual({ fields: ['methods'], patch: { methods: ['GET', 'POST'] } });
+  });
+
+  it('compares sets of partly declared records regardless of declaration order', () => {
     const storedSources = [
       { ip: null, port: 8080 },
       { ip: '10.0.0.1', port: null },
@@ -208,7 +223,6 @@ describe('diffEntity comparison rules', () => {
       ).fields,
     ).toEqual([]);
 
-    // Partly declared records where one record is a subset of another's fields (both orders)
     const storedOverlappingSources = [
       { ip: '10.0.0.1', port: 8080 },
       { ip: '10.0.0.1', port: null },
@@ -244,18 +258,47 @@ describe('diffEntity comparison rules', () => {
 
     const recordSetDiff = diffEntity(
       { sources: [{ ip: '10.0.0.1' }, { port: 9090 }] },
+      { sources: storedSources, tags: [MANAGED] },
+      { managedTag: MANAGED, setFields: ['sources'] },
+    );
+    expect(recordSetDiff.fields).toEqual(['sources']);
+  });
+
+  it('reports record sets whose stored value contains an extra record', () => {
+    const extraStored = diffEntity(
+      { sources: [{ ip: '10.0.0.1' }] },
       {
         sources: [
+          { ip: '10.0.0.1', port: null },
           { ip: null, port: 8080 },
+        ],
+        tags: [MANAGED],
+      },
+      { managedTag: MANAGED, setFields: ['sources'] },
+    );
+    expect(extraStored).toEqual({
+      fields: ['sources'],
+      patch: { sources: [{ ip: '10.0.0.1' }] },
+    });
+
+    const overlappingExtraStored = diffEntity(
+      { sources: [{ ip: '10.0.0.1' }] },
+      {
+        sources: [
+          { ip: '10.0.0.1', port: 8080 },
           { ip: '10.0.0.1', port: null },
         ],
         tags: [MANAGED],
       },
       { managedTag: MANAGED, setFields: ['sources'] },
     );
-    expect(recordSetDiff.fields).toEqual(['sources']);
+    expect(overlappingExtraStored).toEqual({
+      fields: ['sources'],
+      patch: { sources: [{ ip: '10.0.0.1' }] },
+    });
+  });
 
-    // Set inside records of an array: config.rules[].methods
+  it('compares nested array sets and map-value sets without order', () => {
     const nestedArraySetEqual = diffEntity(
       { config: { rules: [{ methods: ['POST', 'GET'] }] } },
       { config: { rules: [{ methods: ['GET', 'POST'], extra: true }] }, tags: [MANAGED] },
@@ -270,7 +313,6 @@ describe('diffEntity comparison rules', () => {
     );
     expect(nestedArraySetDiff.fields).toEqual(['config']);
 
-    // Map whose values are sets: headers.*
     const mapSetEqual = diffEntity(
       { headers: { 'X-Env': ['b', 'a'] } },
       { headers: { 'X-Env': ['a', 'b'] }, tags: [MANAGED] },

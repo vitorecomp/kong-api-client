@@ -11,6 +11,7 @@ import {
   type UpstreamTargetsHealthResponse,
 } from '../../src/upstreams.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 function makeUpstreamsApi() {
   const fake = createFakeFetch();
@@ -70,14 +71,12 @@ describe('UpstreamsApi', () => {
       .json(targetsHealth)
       .json(targetsHealth);
 
-    const controller = new AbortController();
     const defaultResult = await upstreams.health('up/1');
     expectTypeOf(defaultResult).toEqualTypeOf<UpstreamTargetsHealthResponse>();
     expect(defaultResult).toEqual(targetsHealth);
 
     const balancerResult = await upstreams.health('up/1', {
       balancerHealth: true,
-      signal: controller.signal,
     });
     expectTypeOf(balancerResult).toEqualTypeOf<UpstreamBalancerHealthResponse>();
     expect(balancerResult).toEqual(balancerHealth);
@@ -106,7 +105,6 @@ describe('UpstreamsApi', () => {
     const u1 = new URL(fake.requests[1]!.url);
     expect(u1.pathname).toBe('/upstreams/up%2F1/health');
     expect(u1.searchParams.get('balancer_health')).toBe('1');
-    expect(fake.requests[1]?.signal).toBeDefined();
 
     const u2 = new URL(fake.requests[2]!.url);
     expect(u2.pathname).toBe('/upstreams/up-1/health');
@@ -141,14 +139,9 @@ describe('UpstreamsApi', () => {
     };
     fake.json(page).json(page);
 
-    const controller = new AbortController();
     await expect(upstreams.allTargets('up/1')).resolves.toEqual(page);
     await expect(
-      upstreams.allTargets(
-        'up-1',
-        { size: 5, offset: 'o1', tags: ['a', 'b'] },
-        { signal: controller.signal },
-      ),
+      upstreams.allTargets('up-1', { size: 5, offset: 'o1', tags: ['a', 'b'] }),
     ).resolves.toEqual(page);
 
     expect(fake.requests[0]).toMatchObject({
@@ -160,22 +153,16 @@ describe('UpstreamsApi', () => {
     expect(url.searchParams.get('size')).toBe('5');
     expect(url.searchParams.get('offset')).toBe('o1');
     expect(url.searchParams.get('tags')).toBe('a,b');
-    expect(fake.requests[1]?.signal).toBeDefined();
   });
 
   it('sets target health for a target or a specific address, preserving colons in address', async () => {
     const { fake, upstreams } = makeUpstreamsApi();
     fake.empty(204).empty(204).empty(204).empty(204);
 
-    const controller = new AbortController();
-    await expect(
-      upstreams.setTargetHealth('up/1', 'tgt/1', 'healthy', { signal: controller.signal }),
-    ).resolves.toBeUndefined();
+    await expect(upstreams.setTargetHealth('up/1', 'tgt/1', 'healthy')).resolves.toBeUndefined();
     await expect(upstreams.setTargetHealth('up-1', 'tgt-1', 'unhealthy')).resolves.toBeUndefined();
     await expect(
-      upstreams.setTargetHealth('up-1', 'tgt-1', 'healthy', '127.0.0.1:8080', {
-        signal: controller.signal,
-      }),
+      upstreams.setTargetHealth('up-1', 'tgt-1', 'healthy', '127.0.0.1:8080'),
     ).resolves.toBeUndefined();
     await expect(
       upstreams.setTargetHealth('up-1', 'tgt-1', 'unhealthy', '127.0.0.1:8080'),
@@ -187,8 +174,19 @@ describe('UpstreamsApi', () => {
       'PUT http://localhost:8001/upstreams/up-1/targets/tgt-1/127.0.0.1:8080/healthy',
       'PUT http://localhost:8001/upstreams/up-1/targets/tgt-1/127.0.0.1:8080/unhealthy',
     ]);
-    expect(fake.requests[0]?.signal).toBeDefined();
-    expect(fake.requests[2]?.signal).toBeDefined();
+  });
+
+  it('forwards AbortSignal on all UpstreamsApi methods and rejects when pre-aborted', async () => {
+    const { fake, upstreams } = makeUpstreamsApi();
+
+    await expectAbortedCall(fake, (signal) => upstreams.health('up-1', { signal }));
+    await expectAbortedCall(fake, (signal) => upstreams.allTargets('up-1', undefined, { signal }));
+    await expectAbortedCall(fake, (signal) =>
+      upstreams.setTargetHealth('up-1', 'tgt-1', 'healthy', { signal }),
+    );
+    await expectAbortedCall(fake, (signal) =>
+      upstreams.setTargetHealth('up-1', 'tgt-1', 'unhealthy', '127.0.0.1:8080', { signal }),
+    );
   });
 
   it('rejects empty path segments without sending requests', async () => {

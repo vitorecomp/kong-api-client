@@ -10,6 +10,7 @@ import {
 import { TagsApi, type TagEntry } from '../../src/special/tags.js';
 import { Transport } from '../../src/transport.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 function makeTransport() {
   const fake = createFakeFetch();
@@ -31,11 +32,8 @@ describe('TagsApi', () => {
     };
     fake.json(page).json(page);
 
-    const controller = new AbortController();
     await expect(tags.list()).resolves.toEqual(page);
-    await expect(
-      tags.list({ size: 20, offset: 'cur-0' }, { signal: controller.signal }),
-    ).resolves.toEqual(page);
+    await expect(tags.list({ size: 20, offset: 'cur-0' })).resolves.toEqual(page);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
@@ -45,7 +43,6 @@ describe('TagsApi', () => {
     expect(url.pathname).toBe('/tags');
     expect(url.searchParams.get('size')).toBe('20');
     expect(url.searchParams.get('offset')).toBe('cur-0');
-    expect(fake.requests[1]?.signal).toBeDefined();
   });
 
   it('lists entities for a tag, percent-encoding reserved characters in the tag segment', async () => {
@@ -57,11 +54,8 @@ describe('TagsApi', () => {
     };
     fake.json(page).json(page);
 
-    const controller = new AbortController();
     await expect(tags.entities('managed-by:kong-api-client')).resolves.toEqual(page);
-    await expect(
-      tags.entities('team/a:b', { size: 5, offset: 'p2' }, { signal: controller.signal }),
-    ).resolves.toEqual(page);
+    await expect(tags.entities('team/a:b', { size: 5, offset: 'p2' })).resolves.toEqual(page);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
@@ -71,7 +65,6 @@ describe('TagsApi', () => {
     expect(url.pathname).toBe('/tags/team%2Fa%3Ab');
     expect(url.searchParams.get('size')).toBe('5');
     expect(url.searchParams.get('offset')).toBe('p2');
-    expect(fake.requests[1]?.signal).toBeDefined();
   });
 
   it('rejects an empty tag without sending a request', async () => {
@@ -80,6 +73,14 @@ describe('TagsApi', () => {
 
     await expect(tags.entities('')).rejects.toThrow(KongError);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  it('forwards AbortSignal on all TagsApi methods and rejects when pre-aborted', async () => {
+    const { fake, transport } = makeTransport();
+    const tags = new TagsApi(transport);
+
+    await expectAbortedCall(fake, (signal) => tags.list(undefined, { signal }));
+    await expectAbortedCall(fake, (signal) => tags.entities('env:prod', undefined, { signal }));
   });
 });
 
@@ -90,23 +91,15 @@ describe('CacheApi', () => {
     const cached = { message: '7d0b0d54' };
     fake.empty(204).json(cached).empty(204);
 
-    const controller = new AbortController();
-    await expect(cache.purge({ signal: controller.signal })).resolves.toBeUndefined();
-    await expect(cache.get('router:version/v1', { signal: controller.signal })).resolves.toEqual(
-      cached,
-    );
-    await expect(
-      cache.delete('router:version/v1', { signal: controller.signal }),
-    ).resolves.toBeUndefined();
+    await expect(cache.purge()).resolves.toBeUndefined();
+    await expect(cache.get('router:version/v1')).resolves.toEqual(cached);
+    await expect(cache.delete('router:version/v1')).resolves.toBeUndefined();
 
     expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
       'DELETE http://localhost:8001/cache',
       'GET http://localhost:8001/cache/router:version%2Fv1',
       'DELETE http://localhost:8001/cache/router:version%2Fv1',
     ]);
-    for (const req of fake.requests) {
-      expect(req.signal).toBeDefined();
-    }
   });
 
   it('rejects empty cache keys without sending requests', async () => {
@@ -116,6 +109,15 @@ describe('CacheApi', () => {
     await expect(cache.get('')).rejects.toThrow(KongError);
     await expect(cache.delete('')).rejects.toThrow(KongError);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  it('forwards AbortSignal on all CacheApi methods and rejects when pre-aborted', async () => {
+    const { fake, transport } = makeTransport();
+    const cache = new CacheApi(transport);
+
+    await expectAbortedCall(fake, (signal) => cache.purge({ signal }));
+    await expectAbortedCall(fake, (signal) => cache.get('router:version', { signal }));
+    await expectAbortedCall(fake, (signal) => cache.delete('router:version', { signal }));
   });
 });
 
@@ -128,14 +130,12 @@ describe('ConfigApi', () => {
     };
     fake.json(response);
 
-    const controller = new AbortController();
-    await expect(config.get({ signal: controller.signal })).resolves.toEqual(response);
+    await expect(config.get()).resolves.toEqual(response);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/config',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('loads declarative config from an object or a YAML string with optional query flags', async () => {
@@ -146,14 +146,12 @@ describe('ConfigApi', () => {
 
     const objectPayload = { _format_version: '3.0', services: [{ name: 'demo', url: 'http://x' }] };
     const yamlPayload = '_format_version: "3.0"\nservices: []\n';
-    const controller = new AbortController();
 
     await expect(config.load(objectPayload)).resolves.toEqual(loaded);
     await expect(
       config.load(yamlPayload, {
         checkHash: true,
         flattenErrors: true,
-        signal: controller.signal,
       }),
     ).resolves.toEqual(loaded);
     await expect(
@@ -174,7 +172,6 @@ describe('ConfigApi', () => {
     expect(url1.searchParams.get('check_hash')).toBe('1');
     expect(url1.searchParams.get('flatten_errors')).toBe('1');
     expect(fake.requests[1]!.json).toEqual({ config: yamlPayload });
-    expect(fake.requests[1]!.signal).toBeDefined();
 
     const url2 = new URL(fake.requests[2]!.url);
     expect(url2.searchParams.get('check_hash')).toBe('0');
@@ -214,16 +211,13 @@ describe('ConfigApi', () => {
     expect(err).toMatchObject({ status: 400 });
   });
 
-  it('forwards AbortSignal in config.load and rejects without sending a request when pre-aborted', async () => {
+  it('forwards AbortSignal on all ConfigApi methods and rejects when pre-aborted', async () => {
     const { fake, transport } = makeTransport();
     const config = new ConfigApi(transport);
-    const controller = new AbortController();
-    const reason = new Error('config load aborted');
-    controller.abort(reason);
 
-    await expect(
-      config.load({ _format_version: '3.0' }, { checkHash: true, signal: controller.signal }),
-    ).rejects.toBe(reason);
-    expect(fake.requests).toHaveLength(0);
+    await expectAbortedCall(fake, (signal) => config.get({ signal }));
+    await expectAbortedCall(fake, (signal) =>
+      config.load({ _format_version: '3.0' }, { checkHash: true, signal }),
+    );
   });
 });

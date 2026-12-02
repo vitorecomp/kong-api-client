@@ -1,19 +1,30 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  AcmeApi,
+  CacheApi,
+  ClusteringApi,
   Collection,
+  ConfigApi,
+  DebugApi,
   Kong,
   KongConnectionError,
   KongError,
   KongHttpError,
   KongResources,
   KongTimeoutError,
+  NodeApi,
   PLUGINS,
   PluginCollection,
+  PluginsApi,
   PluginsResource,
+  ProxyCacheApi,
   RESOURCE_TEMPLATES,
+  SchemasApi,
   ServicesResource,
   Singleton,
+  TagsApi,
   Transport,
+  UpstreamsApi,
   VERSION,
   collectAll,
   paginate,
@@ -22,6 +33,7 @@ import {
   type Service,
 } from '../../src/index.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 describe('Kong client', () => {
   it('extends KongResources and shares one Transport across resources and request()', async () => {
@@ -85,21 +97,30 @@ describe('Kong client', () => {
     expect(fake.requests[0]!.headers['x-custom']).toBe('yes');
   });
 
-  it('does not expose transport publicly on the Kong type', () => {
-    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: createFakeFetch().fetch });
+  it('forwards AbortSignal in request() and rejects with the abort reason before sending', async () => {
+    const fake = createFakeFetch();
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
 
-    const typeChecks = () => {
-      // @ts-expect-error transport is protected and not part of the public Kong API
-      void kong.transport;
-      // @ts-expect-error targets is nested-only and absent from Kong
-      void kong.targets;
-      expectTypeOf(
-        kong.plugins.create({ name: 'http-log', config: { http_endpoint: 'https://x' } }),
-      ).toEqualTypeOf<Promise<Plugin<'http-log'>>>();
-    };
-    expect(typeof typeChecks).toBe('function');
+    await expectAbortedCall(fake, (signal) => kong.request({ path: '/status', signal }));
+  });
 
-    expectTypeOf<ReturnType<Kong['services']['get']>>().toEqualTypeOf<Promise<Service>>();
+  describe('type constraints (enforced by tsc)', () => {
+    it('does not expose transport or targets publicly on the Kong type', () => {
+      const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: createFakeFetch().fetch });
+
+      const typeChecks = () => {
+        // @ts-expect-error transport is protected and not part of the public Kong API
+        void kong.transport;
+        // @ts-expect-error targets is nested-only and absent from Kong
+        void kong.targets;
+        expectTypeOf(
+          kong.plugins.create({ name: 'http-log', config: { http_endpoint: 'https://x' } }),
+        ).toEqualTypeOf<Promise<Plugin<'http-log'>>>();
+      };
+      expect(typeof typeChecks).toBe('function');
+
+      expectTypeOf<ReturnType<Kong['services']['get']>>().toEqualTypeOf<Promise<Service>>();
+    });
   });
 
   it('re-exports the public core and generated surface from src/index.ts', () => {
@@ -119,5 +140,48 @@ describe('Kong client', () => {
     expect(typeof KongResources).toBe('function');
     expect(Object.keys(PLUGINS)).toHaveLength(45);
     expect(RESOURCE_TEMPLATES).toHaveLength(89);
+  });
+
+  it('exposes every special namespace and extended resource on Kong', () => {
+    const fake = createFakeFetch();
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+
+    expect(kong.node).toBeInstanceOf(NodeApi);
+    expect(kong.schemas).toBeInstanceOf(SchemasApi);
+    expect(kong.tags).toBeInstanceOf(TagsApi);
+    expect(kong.cache).toBeInstanceOf(CacheApi);
+    expect(kong.config).toBeInstanceOf(ConfigApi);
+    expect(kong.debug).toBeInstanceOf(DebugApi);
+    expect(kong.clustering).toBeInstanceOf(ClusteringApi);
+    expect(kong.acme).toBeInstanceOf(AcmeApi);
+    expect(kong.proxyCache).toBeInstanceOf(ProxyCacheApi);
+    expect(kong.plugins).toBeInstanceOf(PluginsApi);
+    expect(kong.upstreams).toBeInstanceOf(UpstreamsApi);
+  });
+
+  it('shares Kong transport configuration (headers and base path) across special APIs', async () => {
+    const fake = createFakeFetch()
+      .json({ version: '3.9.5' })
+      .json({ enabled_plugins: ['key-auth'] })
+      .json({ data: [], node_id: 'n1', next: null });
+
+    const kong = new Kong({
+      adminUrl: 'http://localhost:8001/admin/',
+      headers: { 'X-Client-Token': 'tok-1' },
+      fetch: fake.fetch,
+    });
+
+    await kong.node.info();
+    await kong.plugins.enabledNames();
+    await kong.upstreams.health('my-up');
+
+    expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET http://localhost:8001/admin/',
+      'GET http://localhost:8001/admin/plugins/enabled',
+      'GET http://localhost:8001/admin/upstreams/my-up/health',
+    ]);
+    for (const req of fake.requests) {
+      expect(req.headers['x-client-token']).toBe('tok-1');
+    }
   });
 });

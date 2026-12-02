@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
@@ -88,69 +89,109 @@ describe('segment', () => {
 });
 
 describe('Transport constructor', () => {
-  it('throws KongError when adminUrl is missing, empty, or invalid', () => {
-    expect(() => new Transport(undefined as unknown as KongOptions)).toThrow(KongError);
-    expect(() => new Transport({ adminUrl: '' })).toThrow(KongError);
-    expect(() => new Transport({ adminUrl: '   ' })).toThrow(KongError);
-    expect(() => new Transport({ adminUrl: 'not-a-valid-url' })).toThrow(KongError);
-    expect(() => new Transport({ adminUrl: undefined as unknown as string })).toThrow(KongError);
+  function captureConstructorError(options: KongOptions): KongError {
+    let thrown: unknown;
+    try {
+      new Transport(options);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(KongError);
+    return thrown as KongError;
+  }
+
+  it('throws specific validation messages when options or adminUrl are missing, empty, or malformed', () => {
+    expect(captureConstructorError(undefined as unknown as KongOptions).message).toBe(
+      'KongOptions is required',
+    );
+    expect(captureConstructorError({ adminUrl: undefined as unknown as string }).message).toBe(
+      'adminUrl is required',
+    );
+    expect(captureConstructorError({ adminUrl: '' }).message).toBe('adminUrl must not be empty');
+    expect(captureConstructorError({ adminUrl: '   ' }).message).toBe('adminUrl must not be empty');
+    expect(captureConstructorError({ adminUrl: 'not-a-valid-url' }).message).toBe(
+      'adminUrl must be a valid URL',
+    );
   });
 
-  it('rejects non-http(s) schemes and URLs with credentials without leaking the URL', () => {
-    const rejectedInputs: Array<{ input: string | URL; secrets: string[] }> = [
-      { input: 'localhost:8001', secrets: ['localhost:8001', 'localhost', '8001'] },
-      { input: 'ftp://kong.internal:8001', secrets: ['ftp://', 'kong.internal', '8001'] },
-      { input: 'file:///etc/passwd', secrets: ['file:///etc/passwd', '/etc/passwd'] },
-      { input: 'ws://kong.internal:8001', secrets: ['ws://', 'kong.internal'] },
+  it('rejects non-http(s) schemes and URLs with credentials with specific messages and no URL leak', () => {
+    const rejectedInputs: Array<{
+      input: string | URL;
+      secrets: string[];
+      expectedMessage: string;
+    }> = [
+      {
+        input: 'localhost:8001',
+        secrets: ['localhost:8001', 'localhost', '8001'],
+        expectedMessage: 'adminUrl must use the http: or https: protocol',
+      },
+      {
+        input: 'ftp://kong.internal:8001',
+        secrets: ['ftp://', 'kong.internal', '8001'],
+        expectedMessage: 'adminUrl must use the http: or https: protocol',
+      },
+      {
+        input: 'file:///etc/passwd',
+        secrets: ['file:///etc/passwd', '/etc/passwd'],
+        expectedMessage: 'adminUrl must use the http: or https: protocol',
+      },
+      {
+        input: 'ws://kong.internal:8001',
+        secrets: ['ws://', 'kong.internal'],
+        expectedMessage: 'adminUrl must use the http: or https: protocol',
+      },
       {
         input: new URL('ftp://kong.internal:8001/admin'),
         secrets: ['ftp://', 'kong.internal', '/admin'],
+        expectedMessage: 'adminUrl must use the http: or https: protocol',
       },
       {
         input: 'http://alice-user:super-secret-pass@kong.internal:8001',
         secrets: ['alice-user', 'super-secret-pass', 'kong.internal'],
+        expectedMessage: 'adminUrl must not include a username or password',
       },
       {
         input: 'https://only-user@kong.internal:8444',
         secrets: ['only-user', 'kong.internal'],
+        expectedMessage: 'adminUrl must not include a username or password',
       },
       {
         input: 'http://:only-pass@kong.internal:8001',
         secrets: ['only-pass', 'kong.internal'],
+        expectedMessage: 'adminUrl must not include a username or password',
       },
       {
         input: new URL('http://alice-user:super-secret-pass@kong.internal:8001/prefix'),
         secrets: ['alice-user', 'super-secret-pass', 'kong.internal', '/prefix'],
+        expectedMessage: 'adminUrl must not include a username or password',
       },
       {
         input: 'http://alice-user:super-secret-pass@:badport',
         secrets: ['alice-user', 'super-secret-pass', 'badport'],
+        expectedMessage: 'adminUrl must be a valid URL',
       },
     ];
 
-    for (const { input, secrets } of rejectedInputs) {
-      let thrown: unknown;
-      try {
-        new Transport({ adminUrl: input });
-      } catch (error) {
-        thrown = error;
-      }
-      expect(thrown).toBeInstanceOf(KongError);
-      assertNoSecretInError(thrown, secrets);
+    for (const { input, secrets, expectedMessage } of rejectedInputs) {
+      const error = captureConstructorError({ adminUrl: input });
+      expect(error.message).toBe(expectedMessage);
+      assertNoSecretInError(error, secrets);
     }
   });
 
-  it('throws KongError when timeoutMs is negative or non-finite', () => {
-    expect(() => new Transport({ adminUrl: 'http://localhost:8001', timeoutMs: -1 })).toThrow(
-      KongError,
-    );
+  it('throws KongError with validation message when timeoutMs is negative or non-finite', () => {
     expect(
-      () => new Transport({ adminUrl: 'http://localhost:8001', timeoutMs: Number.NaN }),
-    ).toThrow(KongError);
+      captureConstructorError({ adminUrl: 'http://localhost:8001', timeoutMs: -1 }).message,
+    ).toBe('timeoutMs must be a non-negative finite number');
     expect(
-      () =>
-        new Transport({ adminUrl: 'http://localhost:8001', timeoutMs: Number.POSITIVE_INFINITY }),
-    ).toThrow(KongError);
+      captureConstructorError({ adminUrl: 'http://localhost:8001', timeoutMs: Number.NaN }).message,
+    ).toBe('timeoutMs must be a non-negative finite number');
+    expect(
+      captureConstructorError({
+        adminUrl: 'http://localhost:8001',
+        timeoutMs: Number.POSITIVE_INFINITY,
+      }).message,
+    ).toBe('timeoutMs must be a non-negative finite number');
   });
 });
 
@@ -391,6 +432,7 @@ describe('Transport responses', () => {
 describe('Transport errors, timeouts, aborts, and secret redaction', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('populates every field of KongHttpError from Kong JSON error body', async () => {
@@ -543,23 +585,14 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
     expect(e2.cause).toBe('non-error-failure');
   });
 
-  it('throws KongTimeoutError when timeoutMs is exceeded and supports timeoutMs: 0', async () => {
-    const fake = createFakeFetch()
-      .handler((req) => {
-        return new Promise<Response>((_resolve, reject) => {
-          req.signal?.addEventListener('abort', () => {
-            reject(new DOMException('Aborted', 'AbortError'));
-          });
-        });
-      })
-      .handler(async (req) => {
-        expect(req.signal).toBeUndefined();
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        return new Response(JSON.stringify({ ok: true }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
+  it('throws KongTimeoutError when timeoutMs is exceeded', async () => {
+    const fake = createFakeFetch().handler((req) => {
+      return new Promise<Response>((_resolve, reject) => {
+        req.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
         });
       });
+    });
 
     const timedTransport = new Transport({
       adminUrl: 'http://localhost:8001',
@@ -572,6 +605,17 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
     );
     expect(timeoutErr.timeoutMs).toBe(25);
     expect(timeoutErr.message).toBe('Request timed out after 25ms (GET /slow)');
+  });
+
+  it('omits timeout signal when timeoutMs is 0', async () => {
+    const fake = createFakeFetch().handler(async (req) => {
+      expect(req.signal).toBeUndefined();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
 
     const noTimeoutTransport = new Transport({
       adminUrl: 'http://localhost:8001',
@@ -581,7 +625,69 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
     await expect(noTimeoutTransport.request({ path: '/ok' })).resolves.toEqual({ ok: true });
   });
 
-  it('rethrows caller AbortSignal reason unchanged before, during headers, and in-flight', async () => {
+  it('clears the timeout timer when a request succeeds, fails, or is aborted', async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    const fake = createFakeFetch()
+      .json({ ok: true })
+      .json({ message: 'bad' }, 400)
+      .error(new TypeError('network down'));
+
+    const transport = new Transport({
+      adminUrl: 'http://localhost:8001',
+      timeoutMs: 5000,
+      fetch: fake.fetch,
+    });
+
+    await transport.request({ path: '/ok' });
+    await expect(transport.request({ path: '/err' })).rejects.toBeInstanceOf(KongHttpError);
+    await expect(transport.request({ path: '/down' })).rejects.toBeInstanceOf(KongConnectionError);
+
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(3);
+    expect(clearTimeoutSpy).toHaveBeenCalledTimes(3);
+    for (let i = 0; i < 3; i += 1) {
+      expect(clearTimeoutSpy.mock.calls[i]?.[0]).toBe(setTimeoutSpy.mock.results[i]?.value);
+    }
+  });
+
+  it('detaches the caller AbortSignal listener after a request succeeds or fails', async () => {
+    const fake = createFakeFetch()
+      .json({ ok: true })
+      .json({ message: 'Server Error' }, 500)
+      .error(new TypeError('socket hang up'));
+    const transport = new Transport({
+      adminUrl: 'http://localhost:8001',
+      timeoutMs: 5000,
+      fetch: fake.fetch,
+    });
+
+    const cases: Array<(signal: AbortSignal) => Promise<void>> = [
+      async (signal) => {
+        await transport.request({ path: '/ok', signal });
+      },
+      async (signal) => {
+        await transport.request({ path: '/http-err', signal }).catch(() => {});
+      },
+      async (signal) => {
+        await transport.request({ path: '/net-err', signal }).catch(() => {});
+      },
+    ];
+
+    for (const run of cases) {
+      const controller = new AbortController();
+      const addSpy = vi.spyOn(controller.signal, 'addEventListener');
+      const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+
+      await run(controller.signal);
+
+      expect(addSpy).toHaveBeenCalledTimes(1);
+      const registeredListener = addSpy.mock.calls[0]?.[1];
+      expect(removeSpy).toHaveBeenCalledWith('abort', registeredListener);
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+    }
+  });
+
+  it('rethrows pre-aborted caller AbortSignal reason unchanged without reading headers or fetching', async () => {
     const headersFn = vi.fn(() => ({ 'X-Test': '1' }));
     const fake = createFakeFetch();
     const transport = new Transport({
@@ -591,21 +697,23 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
       fetch: fake.fetch,
     });
 
-    // 1. Already aborted with a custom reason before request starts
     const preAborted = new AbortController();
     const customReason = new Error('cancelled by caller');
     preAborted.abort(customReason);
-    const reason1 = await captureRejection(
+
+    const reason = await captureRejection(
       transport.request({ path: '/services', signal: preAborted.signal }),
     );
-    expect(reason1).toBe(customReason);
+    expect(reason).toBe(customReason);
     expect(headersFn).not.toHaveBeenCalled();
     expect(fake.requests).toHaveLength(0);
+  });
 
-    // 2. Aborted while async headers() is resolving
+  it('rethrows caller AbortSignal reason when aborted while async headers() is resolving', async () => {
+    const fake = createFakeFetch();
     const duringHeaders = new AbortController();
     const headersReason = 'aborted-during-headers';
-    const asyncHeadersTransport = new Transport({
+    const transport = new Transport({
       adminUrl: 'http://localhost:8001',
       headers: async () => {
         duringHeaders.abort(headersReason);
@@ -614,13 +722,21 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
       },
       fetch: fake.fetch,
     });
-    const reason2 = await captureRejection(
-      asyncHeadersTransport.request({ path: '/services', signal: duringHeaders.signal }),
-    );
-    expect(reason2).toBe(headersReason);
-    expect(fake.requests).toHaveLength(0);
 
-    // 3. Aborted in-flight with custom reason (even if fetch rejects with generic AbortError)
+    const reason = await captureRejection(
+      transport.request({ path: '/services', signal: duringHeaders.signal }),
+    );
+    expect(reason).toBe(headersReason);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('rethrows caller AbortSignal custom reason when aborted in-flight', async () => {
+    const fake = createFakeFetch();
+    const transport = new Transport({
+      adminUrl: 'http://localhost:8001',
+      timeoutMs: 5000,
+      fetch: fake.fetch,
+    });
     const inFlight = new AbortController();
     const inFlightReason = new Error('stop now');
     fake.handler((req) => {
@@ -631,12 +747,20 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
         queueMicrotask(() => inFlight.abort(inFlightReason));
       });
     });
-    const reason3 = await captureRejection(
+
+    const reason = await captureRejection(
       transport.request({ path: '/services', signal: inFlight.signal }),
     );
-    expect(reason3).toBe(inFlightReason);
+    expect(reason).toBe(inFlightReason);
+  });
 
-    // 4. Aborted in-flight with default AbortError reason (no argument to abort())
+  it('rethrows default DOMException AbortError when aborted in-flight without a custom reason', async () => {
+    const fake = createFakeFetch();
+    const transport = new Transport({
+      adminUrl: 'http://localhost:8001',
+      timeoutMs: 5000,
+      fetch: fake.fetch,
+    });
     const defaultAbort = new AbortController();
     fake.handler((req) => {
       return new Promise<Response>((_resolve, reject) => {
@@ -647,11 +771,12 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
         queueMicrotask(() => defaultAbort.abort());
       });
     });
-    const reason4 = await captureRejection(
+
+    const reason = await captureRejection(
       transport.request({ path: '/services', signal: defaultAbort.signal }),
     );
-    expect(reason4).toBe(defaultAbort.signal.reason);
-    expect(reason4).toBeInstanceOf(DOMException);
+    expect(reason).toBe(defaultAbort.signal.reason);
+    expect(reason).toBeInstanceOf(DOMException);
   });
 
   it('uses globalThis.fetch by default when options.fetch is omitted', async () => {
@@ -766,7 +891,7 @@ describe('Transport redirect handling', () => {
       await expect(followingTransport.request({ path: '/services' })).resolves.toEqual({
         redirected: true,
       });
-      expect(receivedByTarget).toHaveLength(1);
+      expect(receivedByTarget).toEqual([{ url: '/target', token: 'secret-token' }]);
     } finally {
       await redirectServer.close();
       await targetServer.close();

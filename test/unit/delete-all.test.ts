@@ -12,6 +12,7 @@ import {
   type DeleteAllResult,
 } from '../../src/index.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 describe('Kong.deleteAll unit tests', () => {
   it('covers every top-level Collection property on KongResources', async () => {
@@ -52,7 +53,7 @@ describe('Kong.deleteAll unit tests', () => {
     expect(fake.requests).toHaveLength(0);
   });
 
-  it('deletes every first-class collection in children-before-parents order across multiple pages', async () => {
+  it('deletes every first-class collection in exact reverse dependency order across multiple pages', async () => {
     const fake = createFakeFetch();
 
     // 1. plugins (2 items on page 1, 1 item on page 2, then empty)
@@ -116,12 +117,39 @@ describe('Kong.deleteAll unit tests', () => {
       skipped: [],
     });
 
-    const paths = fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`);
-    expect(paths.indexOf('DELETE /plugins/p1')).toBeLessThan(paths.indexOf('DELETE /routes/r1'));
-    expect(paths.indexOf('DELETE /routes/r1')).toBeLessThan(paths.indexOf('DELETE /services/s1'));
-    expect(paths.indexOf('GET /keys')).toBeLessThan(paths.indexOf('GET /key-sets'));
-    expect(paths.indexOf('GET /acls')).toBeLessThan(paths.indexOf('GET /consumers'));
-    expect(paths.indexOf('GET /snis')).toBeLessThan(paths.indexOf('GET /certificates'));
+    expect(fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
+      'GET /plugins',
+      'DELETE /plugins/p1',
+      'DELETE /plugins/p2',
+      'GET /plugins',
+      'DELETE /plugins/p3',
+      'GET /plugins',
+      'GET /oauth2_tokens',
+      'DELETE /oauth2_tokens/ot1',
+      'GET /oauth2_tokens',
+      'GET /routes',
+      'DELETE /routes/r1',
+      'GET /routes',
+      'GET /services',
+      'DELETE /services/s1',
+      'GET /services',
+      'GET /snis',
+      'GET /upstreams',
+      'GET /acls',
+      'GET /basic-auths',
+      'GET /hmac-auths',
+      'GET /jwts',
+      'GET /key-auths',
+      'GET /oauth2',
+      'GET /consumers',
+      'GET /keys',
+      'GET /key-sets',
+      'GET /certificates',
+      'GET /ca_certificates',
+      'GET /vaults',
+      'GET /sessions',
+      'GET /acme_storage',
+    ]);
   });
 
   it('skips collections whose list endpoint answers 404 and reports them in skipped', async () => {
@@ -138,7 +166,7 @@ describe('Kong.deleteAll unit tests', () => {
     ]);
     const deletedPaths = new Set<string>();
 
-    for (let i = 0; i < 25; i += 1) {
+    for (let i = 0; i < 22; i += 1) {
       fake.handler((req) => {
         const pathname = new URL(req.url).pathname;
         if (req.method === 'GET' && skippedPaths.has(pathname)) {
@@ -235,41 +263,33 @@ describe('Kong.deleteAll unit tests', () => {
     ]);
   });
 
-  it('forwards AbortSignal to list and delete requests and stops immediately when aborted', async () => {
-    // 1. Pre-aborted signal sends zero requests and rethrows the exact reason
-    {
-      const fake = createFakeFetch();
-      const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
-      const controller = new AbortController();
-      const reason = new Error('pre-aborted deleteAll');
-      controller.abort(reason);
+  it('rejects deleteAll with pre-aborted AbortSignal before sending any request', async () => {
+    const fake = createFakeFetch();
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
 
-      await expect(
-        kong.deleteAll({ confirm: 'delete-everything', signal: controller.signal }),
-      ).rejects.toBe(reason);
-      expect(fake.requests).toHaveLength(0);
-    }
+    await expectAbortedCall(fake, (signal) =>
+      kong.deleteAll({ confirm: 'delete-everything', signal }),
+    );
+  });
 
-    // 2. Aborting mid-run stops before the next delete request
-    {
-      const controller = new AbortController();
-      const reason = new Error('aborted mid-run');
-      const fake = createFakeFetch()
-        .json({ data: [{ id: 'p1' }, { id: 'p2' }], next: null })
-        .handler(() => {
-          controller.abort(reason);
-          return new Response(null, { status: 204 });
-        });
+  it('stops deleteAll before the next delete when AbortSignal aborts mid-run', async () => {
+    const controller = new AbortController();
+    const reason = new Error('aborted mid-run');
+    const fake = createFakeFetch()
+      .json({ data: [{ id: 'p1' }, { id: 'p2' }], next: null })
+      .handler(() => {
+        controller.abort(reason);
+        return new Response(null, { status: 204 });
+      });
 
-      const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
-      await expect(
-        kong.deleteAll({ confirm: 'delete-everything', signal: controller.signal }),
-      ).rejects.toBe(reason);
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    await expect(
+      kong.deleteAll({ confirm: 'delete-everything', signal: controller.signal }),
+    ).rejects.toBe(reason);
 
-      expect(fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
-        'GET /plugins',
-        'DELETE /plugins/p1',
-      ]);
-    }
+    expect(fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
+      'GET /plugins',
+      'DELETE /plugins/p1',
+    ]);
   });
 });

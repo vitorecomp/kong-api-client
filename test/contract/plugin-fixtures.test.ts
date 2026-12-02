@@ -41,9 +41,11 @@ describe('plugin fixtures contract', () => {
     }
   });
 
-  it('rejects an incomplete PluginFixturesMap at compile time', () => {
-    // @ts-expect-error PluginFixturesMap requires an entry for every PluginName
-    const incomplete: PluginFixturesMap = {};
-    expect(incomplete).toEqual({});
+  describe('type constraints (enforced by tsc)', () => {
+    it('rejects an incomplete PluginFixturesMap at compile time', () => {
+      // @ts-expect-error PluginFixturesMap requires an entry for every PluginName
+      const incomplete: PluginFixturesMap = {};
+      expect(incomplete).toEqual({});
+    });
   });
 });

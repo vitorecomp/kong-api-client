@@ -10,6 +10,7 @@ import {
 import { ProxyCacheApi, type ProxyCacheEntry } from '../../src/special/proxy-cache.js';
 import { Transport } from '../../src/transport.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
+import { expectAbortedCall } from './abort-helper.js';
 
 function makeTransport() {
   const fake = createFakeFetch();
@@ -39,13 +40,9 @@ describe('AcmeApi', () => {
     const checked: AcmeActionResult = { message: 'sanity test for host example.com passed' };
     fake.json(created, 201).json(checked, 200);
 
-    const controller = new AbortController();
     await expect(acme.createCertificate('example.com')).resolves.toEqual(created);
     await expect(
-      acme.createCertificate('example.com', {
-        testHttpChallengeFlow: true,
-        signal: controller.signal,
-      }),
+      acme.createCertificate('example.com', { testHttpChallengeFlow: true }),
     ).resolves.toEqual(checked);
 
     expect(fake.requests[0]).toMatchObject({
@@ -58,7 +55,6 @@ describe('AcmeApi', () => {
       url: 'http://localhost:8001/acme',
       json: { host: 'example.com', test_http_challenge_flow: true },
     });
-    expect(fake.requests[1]?.signal).toBeDefined();
   });
 
   it('triggers certificate renewal via PATCH /acme', async () => {
@@ -67,15 +63,13 @@ describe('AcmeApi', () => {
     const response: AcmeActionResult = { message: 'Renewal process started successfully' };
     fake.json(response, 202);
 
-    const controller = new AbortController();
-    await expect(acme.renew({ signal: controller.signal })).resolves.toEqual(response);
+    await expect(acme.renew()).resolves.toEqual(response);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'PATCH',
       url: 'http://localhost:8001/acme',
       body: undefined,
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('lists ACME certificates with and without invalidOnly filter', async () => {
@@ -85,11 +79,8 @@ describe('AcmeApi', () => {
     const populated: AcmeCertificatesResponse = { data: [sampleCert] };
     fake.json(empty).json(populated);
 
-    const controller = new AbortController();
     await expect(acme.certificates()).resolves.toEqual(empty);
-    await expect(
-      acme.certificates({ invalidOnly: true, signal: controller.signal }),
-    ).resolves.toEqual(populated);
+    await expect(acme.certificates({ invalidOnly: true })).resolves.toEqual(populated);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
@@ -98,7 +89,6 @@ describe('AcmeApi', () => {
     const url = new URL(fake.requests[1]!.url);
     expect(url.pathname).toBe('/acme/certificates');
     expect(url.searchParams.get('invalid_only')).toBe('true');
-    expect(fake.requests[1]?.signal).toBeDefined();
   });
 
   it('fetches one ACME certificate by encoded host and rejects an empty host', async () => {
@@ -107,19 +97,25 @@ describe('AcmeApi', () => {
     const response: AcmeCertificateResponse = { data: sampleCert };
     fake.json(response);
 
-    const controller = new AbortController();
-    await expect(
-      acme.certificate('*.example.com/path', { signal: controller.signal }),
-    ).resolves.toEqual(response);
+    await expect(acme.certificate('*.example.com/path')).resolves.toEqual(response);
 
     expect(fake.requests[0]).toMatchObject({
       method: 'GET',
       url: 'http://localhost:8001/acme/certificates/*.example.com%2Fpath',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
 
     await expect(acme.certificate('')).rejects.toThrow(KongError);
     expect(fake.requests).toHaveLength(1);
+  });
+
+  it('forwards AbortSignal on all AcmeApi methods and rejects when pre-aborted', async () => {
+    const { fake, transport } = makeTransport();
+    const acme = new AcmeApi(transport);
+
+    await expectAbortedCall(fake, (signal) => acme.createCertificate('example.com', { signal }));
+    await expectAbortedCall(fake, (signal) => acme.renew({ signal }));
+    await expectAbortedCall(fake, (signal) => acme.certificates({ signal }));
+    await expectAbortedCall(fake, (signal) => acme.certificate('example.com', { signal }));
   });
 });
 
@@ -140,14 +136,12 @@ describe('ProxyCacheApi', () => {
     const proxyCache = new ProxyCacheApi(transport);
     fake.empty(204);
 
-    const controller = new AbortController();
-    await expect(proxyCache.purge({ signal: controller.signal })).resolves.toBeUndefined();
+    await expect(proxyCache.purge()).resolves.toBeUndefined();
 
     expect(fake.requests[0]).toMatchObject({
       method: 'DELETE',
       url: 'http://localhost:8001/proxy-cache',
     });
-    expect(fake.requests[0]?.signal).toBeDefined();
   });
 
   it('gets and deletes entries globally or scoped by pluginId', async () => {
@@ -155,19 +149,10 @@ describe('ProxyCacheApi', () => {
     const proxyCache = new ProxyCacheApi(transport);
     fake.json(sampleEntry).json(sampleEntry).empty(204).empty(204);
 
-    const controller = new AbortController();
-    await expect(proxyCache.get('key/1', { signal: controller.signal })).resolves.toEqual(
-      sampleEntry,
-    );
-    await expect(
-      proxyCache.get('key/1', 'plugin/1', { signal: controller.signal }),
-    ).resolves.toEqual(sampleEntry);
-    await expect(
-      proxyCache.delete('key/1', { signal: controller.signal }),
-    ).resolves.toBeUndefined();
-    await expect(
-      proxyCache.delete('key/1', 'plugin/1', { signal: controller.signal }),
-    ).resolves.toBeUndefined();
+    await expect(proxyCache.get('key/1')).resolves.toEqual(sampleEntry);
+    await expect(proxyCache.get('key/1', 'plugin/1')).resolves.toEqual(sampleEntry);
+    await expect(proxyCache.delete('key/1')).resolves.toBeUndefined();
+    await expect(proxyCache.delete('key/1', 'plugin/1')).resolves.toBeUndefined();
 
     expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
       'GET http://localhost:8001/proxy-cache/key%2F1',
@@ -175,9 +160,17 @@ describe('ProxyCacheApi', () => {
       'DELETE http://localhost:8001/proxy-cache/key%2F1',
       'DELETE http://localhost:8001/proxy-cache/plugin%2F1/caches/key%2F1',
     ]);
-    for (const req of fake.requests) {
-      expect(req.signal).toBeDefined();
-    }
+  });
+
+  it('forwards AbortSignal on all ProxyCacheApi methods and rejects when pre-aborted', async () => {
+    const { fake, transport } = makeTransport();
+    const proxyCache = new ProxyCacheApi(transport);
+
+    await expectAbortedCall(fake, (signal) => proxyCache.purge({ signal }));
+    await expectAbortedCall(fake, (signal) => proxyCache.get('key/1', { signal }));
+    await expectAbortedCall(fake, (signal) => proxyCache.get('key/1', 'plugin/1', { signal }));
+    await expectAbortedCall(fake, (signal) => proxyCache.delete('key/1', { signal }));
+    await expectAbortedCall(fake, (signal) => proxyCache.delete('key/1', 'plugin/1', { signal }));
   });
 
   it('rejects empty cacheKey or empty pluginId without sending requests', async () => {
