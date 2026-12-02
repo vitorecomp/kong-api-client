@@ -5,7 +5,9 @@ import {
   Kong,
   KongApplyError,
   KongHttpError,
+  type ApplyChange,
   type ApplyConfig,
+  type ApplyOptions,
   type ApplyResult,
 } from '../../src/index.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
@@ -883,7 +885,7 @@ describe('Kong.apply unit tests', () => {
         ],
       }),
     );
-    expect(err.failed).toEqual({ type: 'plugins', key: 'boom-corr', action: 'unchanged' });
+    expect(err.failed).toEqual({ type: 'plugins', key: 'boom-corr', action: 'read' });
     expect(err.cause).toBeInstanceOf(KongHttpError);
   });
 
@@ -1119,8 +1121,391 @@ describe('Kong.apply unit tests', () => {
 
       // Empty config is also valid
       void kong.apply({});
+
+      expectTypeOf<KongApplyError['failed']['action']>().toEqualTypeOf<
+        'read' | 'create' | 'update' | 'delete'
+      >();
+      expectTypeOf<ApplyChange['action']>().toEqualTypeOf<
+        'create' | 'update' | 'unchanged' | 'delete'
+      >();
+      expectTypeOf<ApplyOptions['signal']>().toEqualTypeOf<AbortSignal | undefined>();
     };
 
     expect(typeof typeChecks).toBe('function');
+  });
+
+  it('reports the same deletes in dryRun+prune as the real run when renaming or adopting managed plugins', async () => {
+    const queuePruneReads = (
+      fake: ReturnType<typeof createFakeFetch>,
+      renamedAfterPatch: boolean,
+    ) => {
+      // plugins prune list: contains the renamed/adopted plugin and one dropped plugin
+      fake.json({
+        data: [
+          {
+            id: 'p-renamed',
+            name: 'correlation-id',
+            instance_name: renamedAfterPatch ? 'new-corr' : 'old-corr',
+            service: { id: 'svc-1' },
+            route: null,
+            consumer: null,
+            config: { header_name: 'X-Req' },
+            tags: [MANAGED],
+          },
+          {
+            id: 'p-unnamed-tagged',
+            name: 'cors',
+            instance_name: renamedAfterPatch ? 'adopted-cors' : null,
+            service: null,
+            route: null,
+            consumer: null,
+            config: { credentials: true },
+            tags: [MANAGED],
+          },
+          {
+            id: 'p-dropped',
+            name: 'rate-limiting',
+            instance_name: 'dropped-rl',
+            tags: [MANAGED],
+          },
+        ],
+        next: null,
+      });
+      if (renamedAfterPatch) {
+        fake.empty(204); // DELETE /plugins/p-dropped
+      }
+      // consumers, routes, services, upstreams, vaults, snis, ca_certificates, certificates
+      for (let i = 0; i < 8; i += 1) {
+        fake.json({ data: [], next: null });
+      }
+    };
+
+    const config: ApplyConfig<['correlation-id', 'cors']> = {
+      services: [{ name: 'svc-1', host: 'example.com' }],
+      plugins: [
+        {
+          name: 'correlation-id',
+          instance_name: 'new-corr',
+          service: { name: 'svc-1' },
+          config: { header_name: 'X-Req' },
+        },
+        {
+          name: 'cors',
+          instance_name: 'adopted-cors',
+          config: { credentials: true },
+        },
+      ],
+    };
+
+    const dryFake = createFakeFetch()
+      // GET service -> exists
+      .json({ id: 'svc-1', name: 'svc-1', host: 'example.com', tags: [MANAGED] })
+      // Plugin 1: GET /plugins/new-corr -> 404, GET /services/svc-1/plugins -> finds old-corr
+      .json({ message: 'Not found' }, 404)
+      .json({
+        data: [
+          {
+            id: 'p-renamed',
+            name: 'correlation-id',
+            instance_name: 'old-corr',
+            service: { id: 'svc-1' },
+            route: null,
+            consumer: null,
+            config: { header_name: 'X-Req' },
+            tags: [MANAGED],
+          },
+        ],
+        next: null,
+      })
+      // Plugin 2: GET /plugins/adopted-cors -> 404, GET /plugins -> finds unnamed pre-tagged plugin
+      .json({ message: 'Not found' }, 404)
+      .json({
+        data: [
+          {
+            id: 'p-unnamed-tagged',
+            name: 'cors',
+            instance_name: null,
+            service: null,
+            route: null,
+            consumer: null,
+            config: { credentials: true },
+            tags: [MANAGED],
+          },
+        ],
+        next: null,
+      });
+    queuePruneReads(dryFake, false);
+
+    const dryKong = new Kong({ adminUrl: 'http://localhost:8001', fetch: dryFake.fetch });
+    const dryRes = await dryKong.apply(config, { dryRun: true, prune: true });
+
+    expect(dryRes.dryRun).toBe(true);
+    expect(dryRes.summary).toEqual({ create: 0, update: 2, unchanged: 1, delete: 1 });
+    expect(dryRes.changes).toEqual([
+      { type: 'services', key: 'svc-1', action: 'unchanged' },
+      { type: 'plugins', key: 'new-corr', action: 'update', fields: ['instance_name'] },
+      { type: 'plugins', key: 'adopted-cors', action: 'update', fields: ['instance_name'] },
+      { type: 'plugins', key: 'dropped-rl', action: 'delete' },
+    ]);
+    expect(dryFake.requests.every((r) => r.method === 'GET')).toBe(true);
+
+    const realFake = createFakeFetch()
+      .json({ id: 'svc-1', name: 'svc-1', host: 'example.com', tags: [MANAGED] })
+      .json({ message: 'Not found' }, 404)
+      .json({
+        data: [
+          {
+            id: 'p-renamed',
+            name: 'correlation-id',
+            instance_name: 'old-corr',
+            service: { id: 'svc-1' },
+            route: null,
+            consumer: null,
+            config: { header_name: 'X-Req' },
+            tags: [MANAGED],
+          },
+        ],
+        next: null,
+      })
+      .json({
+        id: 'p-renamed',
+        name: 'correlation-id',
+        instance_name: 'new-corr',
+        service: { id: 'svc-1' },
+        config: { header_name: 'X-Req' },
+        tags: [MANAGED],
+      })
+      .json({ message: 'Not found' }, 404)
+      .json({
+        data: [
+          {
+            id: 'p-unnamed-tagged',
+            name: 'cors',
+            instance_name: null,
+            service: null,
+            route: null,
+            consumer: null,
+            config: { credentials: true },
+            tags: [MANAGED],
+          },
+        ],
+        next: null,
+      })
+      .json({
+        id: 'p-unnamed-tagged',
+        name: 'cors',
+        instance_name: 'adopted-cors',
+        config: { credentials: true },
+        tags: [MANAGED],
+      });
+    queuePruneReads(realFake, true);
+
+    const realKong = new Kong({ adminUrl: 'http://localhost:8001', fetch: realFake.fetch });
+    const realRes = await realKong.apply(config, { prune: true });
+
+    expect(realRes.dryRun).toBe(false);
+    expect(realRes.summary).toEqual(dryRes.summary);
+    expect(realRes.changes).toEqual(dryRes.changes);
+    expect(
+      realFake.requests.filter((r) => r.method === 'DELETE').map((r) => new URL(r.url).pathname),
+    ).toEqual(['/plugins/p-dropped']);
+  });
+
+  it('applies partly declared set records idempotently regardless of order', async () => {
+    const storedRoute = {
+      id: 'rt-src',
+      name: 'tcp-route',
+      protocols: ['tcp'],
+      sources: [
+        { ip: '10.0.0.1', port: 8080 },
+        { ip: '10.0.0.1', port: null },
+      ],
+      tags: [MANAGED],
+    };
+
+    const fake = createFakeFetch().json(storedRoute).json(storedRoute);
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+
+    const first = await kong.apply({
+      routes: [
+        {
+          name: 'tcp-route',
+          protocols: ['tcp'],
+          sources: [{ ip: '10.0.0.1', port: 8080 }, { ip: '10.0.0.1' }],
+        },
+      ],
+    });
+    const second = await kong.apply({
+      routes: [
+        {
+          name: 'tcp-route',
+          protocols: ['tcp'],
+          sources: [{ ip: '10.0.0.1' }, { ip: '10.0.0.1', port: 8080 }],
+        },
+      ],
+    });
+
+    expect(first.changes).toEqual([{ type: 'routes', key: 'tcp-route', action: 'unchanged' }]);
+    expect(second.changes).toEqual([{ type: 'routes', key: 'tcp-route', action: 'unchanged' }]);
+    expect(fake.requests.every((r) => r.method === 'GET')).toBe(true);
+  });
+
+  it('reports failed read steps across entity find, reference resolution, targets, and prune as action read', async () => {
+    const fake = createFakeFetch();
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+
+    // 1. Initial entity find() failure
+    fake.json({ message: 'Upstream failure' }, 500, { statusText: 'Internal Server Error' });
+    const findErr = await captureApplyError(
+      kong.apply({ services: [{ name: 'billing', host: 'example.com' }] }),
+    );
+    expect(findErr.failed).toEqual({ type: 'services', key: 'billing', action: 'read' });
+    expect(findErr.message).toMatch(/^Failed to read services "billing": /);
+
+    // 2. Reference lookup failure on existing route
+    fake.reset();
+    fake
+      .json({ id: 'rt-1', name: 'r1', service: { id: 'svc-1' }, tags: [MANAGED] })
+      .json({ message: 'Upstream failure' }, 500, { statusText: 'Internal Server Error' });
+    const refErr = await captureApplyError(
+      kong.apply({ routes: [{ name: 'r1', service: { name: 'billing' } }] }),
+    );
+    expect(refErr.failed).toEqual({ type: 'routes', key: 'r1', action: 'read' });
+
+    // 3. Target list read failure during apply (including non-404 during dryRun)
+    fake.reset();
+    fake.json({ message: 'Upstream failure' }, 500, { statusText: 'Internal Server Error' });
+    const targetReadErr = await captureApplyError(
+      kong.apply({ targets: [{ upstream: 'up-1', target: '10.0.0.1:8080' }] }, { dryRun: true }),
+    );
+    expect(targetReadErr.failed).toEqual({
+      type: 'targets',
+      key: 'up-1/10.0.0.1:8080',
+      action: 'read',
+    });
+
+    // 4. Prune list read failure for standard resources and targets
+    fake.reset();
+    fake
+      .json({ data: [], next: null }) // plugins prune list
+      .json({ data: [], next: null }) // consumers prune list
+      .json({ data: [], next: null }) // routes prune list
+      .json({ message: 'Upstream failure' }, 500, { statusText: 'Internal Server Error' });
+    const pruneListErr = await captureApplyError(kong.apply({}, { prune: true }));
+    expect(pruneListErr.failed).toEqual({ type: 'services', key: '*', action: 'read' });
+    expect(pruneListErr.message).toMatch(/^Failed to read services "\*": /);
+
+    fake.reset();
+    fake
+      .json({ id: 'up-1', name: 'up-1', tags: [MANAGED] }) // apply upstream
+      .json({ data: [], next: null }) // prune plugins
+      .json({ data: [], next: null }) // prune consumers
+      .json({ data: [], next: null }) // prune routes
+      .json({ data: [], next: null }) // prune services
+      .json({ message: 'Upstream failure' }, 500, { statusText: 'Internal Server Error' });
+    const targetPruneErr = await captureApplyError(
+      kong.apply({ upstreams: [{ name: 'up-1' }] }, { prune: true }),
+    );
+    expect(targetPruneErr.failed).toEqual({ type: 'targets', key: 'up-1/*', action: 'read' });
+  });
+
+  it('forwards ApplyOptions.signal across all requests and aborts cleanly with KongApplyError', async () => {
+    // 1. Pre-aborted signal sends zero fetch requests and preserves reason as cause
+    const preAborted = new AbortController();
+    const preReason = new Error('pre-aborted');
+    preAborted.abort(preReason);
+
+    const fakePre = createFakeFetch();
+    const kongPre = new Kong({ adminUrl: 'http://localhost:8001', fetch: fakePre.fetch });
+    const preErr = await captureApplyError(
+      kongPre.apply(
+        { services: [{ name: 's1', host: 'example.com' }] },
+        { signal: preAborted.signal },
+      ),
+    );
+    expect(preErr.failed).toEqual({ type: 'services', key: 's1', action: 'read' });
+    expect(preErr.cause).toBe(preReason);
+    expect(preErr.result.changes).toEqual([]);
+    expect(fakePre.requests).toHaveLength(0);
+
+    // 2. Mid-run abort stops before the next step and retains completed changes
+    const midController = new AbortController();
+    const midReason = new Error('mid-run cancel');
+    const fakeMid = createFakeFetch()
+      .json({ id: 's1', name: 's1', host: 'example.com', tags: [MANAGED] })
+      .handler(() => {
+        midController.abort(midReason);
+        return new Response(
+          JSON.stringify({ id: 's2', name: 's2', host: 'example.com', tags: [MANAGED] }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      });
+
+    const kongMid = new Kong({
+      adminUrl: 'http://localhost:8001',
+      timeoutMs: 0,
+      fetch: fakeMid.fetch,
+    });
+    const midErr = await captureApplyError(
+      kongMid.apply(
+        {
+          services: [
+            { name: 's1', host: 'example.com' },
+            { name: 's2', host: 'example.com' },
+            { name: 's3', host: 'example.com' },
+          ],
+        },
+        { signal: midController.signal },
+      ),
+    );
+    expect(midErr.failed).toEqual({ type: 'services', key: 's3', action: 'read' });
+    expect(midErr.cause).toBe(midReason);
+    expect(midErr.result.changes).toEqual([
+      { type: 'services', key: 's1', action: 'unchanged' },
+      { type: 'services', key: 's2', action: 'unchanged' },
+    ]);
+    // With timeoutMs: 0, signal on every dispatched request proves forwarding
+    expect(fakeMid.requests).toHaveLength(2);
+    expect(fakeMid.requests.every((req) => req.signal !== undefined)).toBe(true);
+
+    // 3. Forwarded on targets, ref lookups, plugin adoption, and prune when timeoutMs: 0
+    const allController = new AbortController();
+    const fakeAll = createFakeFetch()
+      .json({ id: 'up-1', name: 'u1', tags: [MANAGED] }) // GET upstream
+      .json({ data: [], next: null }) // GET targets
+      .json({ id: 't-1', target: '10.0.0.1:8080', weight: 100, tags: [MANAGED] }, 201) // POST target
+      .json({ message: 'Not found' }, 404) // GET plugin by instance_name
+      .json({ id: 'ext-svc', name: 'ext-svc' }) // GET external service ref
+      .json({ data: [], next: null }) // GET service plugins for adoption
+      .json({ id: 'p-1', name: 'cors', instance_name: 'c1', tags: [MANAGED] }) // PUT plugin
+      .json({ data: [], next: null }) // prune plugins
+      .json({ data: [], next: null }) // prune consumers
+      .json({ data: [], next: null }) // prune routes
+      .json({ data: [], next: null }) // prune services
+      .json({ data: [], next: null }) // prune targets
+      .json({ data: [{ id: 'up-1', name: 'u1', tags: [MANAGED] }], next: null }) // prune upstreams
+      .json({ data: [], next: null }) // prune vaults
+      .json({ data: [], next: null }) // prune snis
+      .json({ data: [], next: null }) // prune ca_certificates
+      .json({ data: [], next: null }); // prune certificates
+
+    const kongAll = new Kong({
+      adminUrl: 'http://localhost:8001',
+      timeoutMs: 0,
+      fetch: fakeAll.fetch,
+    });
+    await kongAll.apply(
+      {
+        upstreams: [{ name: 'u1' }],
+        targets: [{ upstream: 'u1', target: '10.0.0.1:8080', weight: 100 }],
+        plugins: [{ name: 'cors', instance_name: 'c1', service: { name: 'ext-svc' } }],
+      },
+      { prune: true, signal: allController.signal },
+    );
+    expect(fakeAll.requests).toHaveLength(17);
+    expect(fakeAll.requests.every((req) => req.signal !== undefined)).toBe(true);
   });
 });

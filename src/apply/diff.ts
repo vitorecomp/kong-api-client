@@ -131,11 +131,13 @@ function setsEqual(
   setPatterns: readonly (readonly string[])[],
   mapPatterns: readonly (readonly string[])[],
 ): boolean {
-  // Deduplicate desired items under structural equality because Kong stores sets without duplicates.
+  // Deduplicate desired items only when equal in both directions under declared-fields comparison.
   const uniqueDesired: unknown[] = [];
   for (const item of desired) {
-    const duplicate = uniqueDesired.some((existing) =>
-      valuesEqual(item, existing, elemPath, setPatterns, mapPatterns),
+    const duplicate = uniqueDesired.some(
+      (existing) =>
+        valuesEqual(item, existing, elemPath, setPatterns, mapPatterns) &&
+        valuesEqual(existing, item, elemPath, setPatterns, mapPatterns),
     );
     if (!duplicate) {
       uniqueDesired.push(item);

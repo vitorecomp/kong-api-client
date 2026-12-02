@@ -832,4 +832,115 @@ describe('Kong.apply live tests', () => {
       await kong.apply({}, { prune: true, tag });
     }
   });
+
+  it('reports the same deletes in dryRun with prune as the real run when renaming a managed plugin', async () => {
+    const { kong, resetCounts, writeCount } = createCountingKong();
+    const tag = unique('apply-rename');
+    const serviceName = unique('rename-svc');
+    const oldPluginInstance = unique('rename-plug-old');
+    const newPluginInstance = unique('rename-plug-new');
+    const droppedPluginInstance = unique('rename-plug-drop');
+
+    const initialConfig: ApplyConfig<['correlation-id', 'cors']> = {
+      services: [{ name: serviceName, host: 'upstream', port: 8080 }],
+      plugins: [
+        {
+          name: 'correlation-id',
+          instance_name: oldPluginInstance,
+          service: { name: serviceName },
+          config: { header_name: 'X-Rename-Id' },
+        },
+        {
+          name: 'cors',
+          instance_name: droppedPluginInstance,
+          service: { name: serviceName },
+          config: { credentials: false },
+        },
+      ],
+    };
+
+    const renamedConfig: ApplyConfig<['correlation-id']> = {
+      services: [{ name: serviceName, host: 'upstream', port: 8080 }],
+      plugins: [
+        {
+          name: 'correlation-id',
+          instance_name: newPluginInstance,
+          service: { name: serviceName },
+          config: { header_name: 'X-Rename-Id' },
+        },
+      ],
+    };
+
+    try {
+      const created = await kong.apply(initialConfig, { tag });
+      expect(created.summary).toEqual({ create: 3, update: 0, unchanged: 0, delete: 0 });
+      const originalPlugin = await kong.plugins.get(oldPluginInstance);
+
+      resetCounts();
+      const dry = await kong.apply(renamedConfig, { dryRun: true, prune: true, tag });
+      expect(dry.dryRun).toBe(true);
+      expect(writeCount()).toBe(0);
+      expect(dry.summary).toEqual({ create: 0, update: 1, unchanged: 1, delete: 1 });
+      expect(dry.changes).toEqual([
+        { type: 'services', key: serviceName, action: 'unchanged' },
+        { type: 'plugins', key: newPluginInstance, action: 'update', fields: ['instance_name'] },
+        { type: 'plugins', key: droppedPluginInstance, action: 'delete' },
+      ]);
+
+      const real = await kong.apply(renamedConfig, { prune: true, tag });
+      expect(real.dryRun).toBe(false);
+      expect(real.summary).toEqual(dry.summary);
+      expect(real.changes).toEqual(dry.changes);
+
+      const renamedPlugin = await kong.plugins.get(newPluginInstance);
+      expect(renamedPlugin.id).toBe(originalPlugin.id);
+      await expect(kong.plugins.find(oldPluginInstance)).resolves.toBeUndefined();
+      await expect(kong.plugins.find(droppedPluginInstance)).resolves.toBeUndefined();
+    } finally {
+      await kong.apply({}, { prune: true, tag });
+    }
+  });
+
+  it('re-applies a route with partly declared source records idempotently in either order', async () => {
+    const { kong, resetCounts, writeCount } = createCountingKong();
+    const tag = unique('apply-sources');
+    const routeName = unique('sources-route');
+
+    const configFullFirst: ApplyConfig = {
+      routes: [
+        {
+          name: routeName,
+          protocols: ['tcp'],
+          sources: [{ ip: '10.0.0.1', port: 8080 }, { ip: '10.0.0.1' }],
+        },
+      ],
+    };
+
+    const configPartialFirst: ApplyConfig = {
+      routes: [
+        {
+          name: routeName,
+          protocols: ['tcp'],
+          sources: [{ ip: '10.0.0.1' }, { ip: '10.0.0.1', port: 8080 }],
+        },
+      ],
+    };
+
+    try {
+      const first = await kong.apply(configFullFirst, { tag });
+      expect(first.summary).toEqual({ create: 1, update: 0, unchanged: 0, delete: 0 });
+
+      resetCounts();
+      const second = await kong.apply(configFullFirst, { tag });
+      expect(second.changes).toEqual([{ type: 'routes', key: routeName, action: 'unchanged' }]);
+      expect(writeCount()).toBe(0);
+
+      resetCounts();
+      const third = await kong.apply(configPartialFirst, { tag });
+      expect(third.changes).toEqual([{ type: 'routes', key: routeName, action: 'unchanged' }]);
+      expect(writeCount()).toBe(0);
+    } finally {
+      await kong.apply({}, { prune: true, tag });
+    }
+  });
 });

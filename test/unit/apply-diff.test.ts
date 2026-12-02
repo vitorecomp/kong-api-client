@@ -195,19 +195,52 @@ describe('diffEntity comparison rules', () => {
     );
     expect(setDup.fields).toEqual([]);
 
-    // Set of records (e.g. routes.sources) with partial fields and reversed order
-    const recordSetEqual = diffEntity(
-      { sources: [{ ip: '10.0.0.1' }, { port: 8080 }] },
-      {
-        sources: [
-          { ip: null, port: 8080 },
-          { ip: '10.0.0.1', port: null },
-        ],
-        tags: [MANAGED],
-      },
-      { managedTag: MANAGED, setFields: ['sources'] },
-    );
-    expect(recordSetEqual.fields).toEqual([]);
+    // Set of records (e.g. routes.sources) with partial fields in either order
+    const storedSources = [
+      { ip: null, port: 8080 },
+      { ip: '10.0.0.1', port: null },
+    ];
+    expect(
+      diffEntity(
+        { sources: [{ ip: '10.0.0.1' }, { port: 8080 }] },
+        { sources: storedSources, tags: [MANAGED] },
+        { managedTag: MANAGED, setFields: ['sources'] },
+      ).fields,
+    ).toEqual([]);
+
+    // Partly declared records where one record is a subset of another's fields (both orders)
+    const storedOverlappingSources = [
+      { ip: '10.0.0.1', port: 8080 },
+      { ip: '10.0.0.1', port: null },
+    ];
+    expect(
+      diffEntity(
+        { sources: [{ ip: '10.0.0.1', port: 8080 }, { ip: '10.0.0.1' }] },
+        { sources: storedOverlappingSources, tags: [MANAGED] },
+        { managedTag: MANAGED, setFields: ['sources'] },
+      ).fields,
+    ).toEqual([]);
+    expect(
+      diffEntity(
+        { sources: [{ ip: '10.0.0.1' }, { ip: '10.0.0.1', port: 8080 }] },
+        { sources: storedOverlappingSources, tags: [MANAGED] },
+        { managedTag: MANAGED, setFields: ['sources'] },
+      ).fields,
+    ).toEqual([]);
+    expect(
+      diffEntity(
+        { sources: [{ ip: '10.0.0.1', port: 8080 }, { ip: '10.0.0.1' }] },
+        { sources: [{ ip: '10.0.0.1', port: 8080 }], tags: [MANAGED] },
+        { managedTag: MANAGED, setFields: ['sources'] },
+      ).fields,
+    ).toEqual(['sources']);
+    expect(
+      diffEntity(
+        { sources: [{ ip: '10.0.0.1' }, { ip: '10.0.0.1', port: null }] },
+        { sources: [{ ip: '10.0.0.1', port: null }], tags: [MANAGED] },
+        { managedTag: MANAGED, setFields: ['sources'] },
+      ).fields,
+    ).toEqual([]);
 
     const recordSetDiff = diffEntity(
       { sources: [{ ip: '10.0.0.1' }, { port: 9090 }] },

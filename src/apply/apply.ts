@@ -1,21 +1,31 @@
 import { KongApplyError, KongHttpError } from '../errors.js';
 import type {
+  CaCertificate,
   CaCertificateInput,
+  Certificate,
   CertificateInput,
+  Consumer,
   ConsumerInput,
+  Plugin,
   PluginInput,
+  Route,
   RouteInput,
+  Service,
   ServiceInput,
+  Sni,
   SniInput,
   Target,
   TargetInput,
+  Upstream,
   UpstreamInput,
+  Vault,
   VaultInput,
 } from '../generated/entities.js';
 import { MAP_FIELDS, SET_FIELDS } from '../generated/meta.js';
 import type { KongResources, NestedInput } from '../generated/resources.js';
 import type { PluginsApi } from '../plugins.js';
 import type { Collection, Patch } from '../resource.js';
+import type { CallOptions } from '../transport.js';
 import { UNRESOLVED_REF, buildCreateTags, diffEntity, type ResolvedRefValue } from './diff.js';
 import { normalizeTargetAddress } from './target.js';
 import { expandServiceInput } from './url.js';
@@ -47,7 +57,7 @@ export interface ApplyConfig<P extends readonly string[] = string[]> {
 }
 
 /** Options controlling {@link Kong.apply}. */
-export interface ApplyOptions {
+export interface ApplyOptions extends CallOptions {
   /** When `true`, read and compare only without sending any write requests. */
   dryRun?: boolean;
   /** When `true`, delete managed entities carrying `tag` that are absent from the config. */
@@ -88,16 +98,184 @@ export interface ApplyResult {
 }
 
 type RefResource = 'services' | 'routes' | 'consumers';
+type PendingResource = RefResource | 'upstreams';
 type StandardResourceType = Exclude<keyof ApplyConfig, 'targets'>;
+type ApplyFailureAction = KongApplyError['failed']['action'];
+type ApplyResources = KongResources & { readonly plugins: PluginsApi };
 type TaggedEntity = { id: string; tags: string[] | null };
 type TaggedInput = { tags?: string[] | null };
 
-function buildResult(changes: ApplyChange[], dryRun: boolean): ApplyResult {
-  const summary = { create: 0, update: 0, unchanged: 0, delete: 0 };
-  for (const change of changes) {
-    summary[change.action] += 1;
+interface NormalizedApplyConfig {
+  certificates?: ApplyConfig['certificates'];
+  ca_certificates?: ApplyConfig['ca_certificates'];
+  snis?: ApplyConfig['snis'];
+  vaults?: ApplyConfig['vaults'];
+  upstreams?: ApplyConfig['upstreams'];
+  targets?: ApplyConfig['targets'];
+  services?: ApplyConfig['services'];
+  routes?: ApplyConfig['routes'];
+  consumers?: ApplyConfig['consumers'];
+  plugins?: Array<PluginInput & { instance_name: string }>;
+}
+
+interface StandardResourceModels {
+  certificates: {
+    entity: Certificate;
+    input: CertificateInput;
+    item: CertificateInput & { id: string };
+  };
+  ca_certificates: {
+    entity: CaCertificate;
+    input: CaCertificateInput;
+    item: CaCertificateInput & { id: string };
+  };
+  snis: {
+    entity: Sni;
+    input: SniInput;
+    item: SniInput & { name: string };
+  };
+  vaults: {
+    entity: Vault;
+    input: VaultInput;
+    item: VaultInput & { prefix: string };
+  };
+  upstreams: {
+    entity: Upstream;
+    input: UpstreamInput;
+    item: UpstreamInput & { name: string };
+  };
+  services: {
+    entity: Service;
+    input: ServiceInput;
+    item: ServiceInput & { name: string };
+  };
+  routes: {
+    entity: Route;
+    input: RouteInput;
+    item: RouteInput & { name: string };
+  };
+  consumers: {
+    entity: Consumer;
+    input: ConsumerInput;
+    item: ConsumerInput & { username: string };
+  };
+  plugins: {
+    entity: Plugin;
+    input: PluginInput;
+    item: PluginInput & { instance_name: string };
+  };
+}
+
+interface ResourceSpec {
+  readonly type: keyof ApplyConfig;
+  apply(state: ApplyState): Promise<void>;
+  prune(state: ApplyState): Promise<void>;
+}
+
+interface StandardResourceDescriptor<K extends StandardResourceType> {
+  readonly type: K;
+  readonly keyField: keyof StandardResourceModels[K]['entity'] &
+    keyof StandardResourceModels[K]['item'] &
+    string;
+  readonly collection: (
+    resources: ApplyResources,
+  ) => Collection<StandardResourceModels[K]['entity'], StandardResourceModels[K]['input']>;
+  readonly items: (
+    config: NormalizedApplyConfig,
+  ) => readonly StandardResourceModels[K]['item'][] | undefined;
+  readonly refKind?: RefResource;
+  readonly trackPending?: PendingResource;
+  readonly prepare?: (
+    item: StandardResourceModels[K]['item'],
+  ) => StandardResourceModels[K]['input'];
+  readonly refFields?: readonly (readonly [string, RefResource])[];
+  readonly findAdopted?: (
+    state: ApplyState,
+    item: StandardResourceModels[K]['item'],
+    resolvedRefs: Readonly<Record<string, ResolvedRefValue>>,
+  ) => Promise<StandardResourceModels[K]['entity'] | undefined>;
+  readonly getPluginName?: (item: StandardResourceModels[K]['item']) => string;
+}
+
+/** Shared mutable and configuration state for a single {@link runApply} execution. */
+class ApplyState {
+  readonly resources: ApplyResources;
+  readonly config: NormalizedApplyConfig;
+  readonly dryRun: boolean;
+  readonly prune: boolean;
+  readonly managedTag: string;
+  readonly callOptions: CallOptions | undefined;
+  readonly setFieldsMap: Readonly<Record<string, readonly string[]>>;
+  readonly mapFieldsMap: Readonly<Record<string, readonly string[]>>;
+  readonly changes: ApplyChange[] = [];
+  readonly knownIds: Record<RefResource, Map<string, string>> = {
+    services: new Map(),
+    routes: new Map(),
+    consumers: new Map(),
+  };
+  readonly lookupMisses: Record<RefResource, Set<string>> = {
+    services: new Set(),
+    routes: new Set(),
+    consumers: new Set(),
+  };
+  readonly pendingCreates: Record<PendingResource, Set<string>> = {
+    services: new Set(),
+    routes: new Set(),
+    consumers: new Set(),
+    upstreams: new Set(),
+  };
+  private readonly adoptedIds = new Map<keyof ApplyConfig, Set<string>>();
+
+  constructor(
+    resources: ApplyResources,
+    config: NormalizedApplyConfig,
+    options: ApplyOptions,
+    setFieldsMap: Readonly<Record<string, readonly string[]>>,
+    mapFieldsMap: Readonly<Record<string, readonly string[]>>,
+  ) {
+    this.resources = resources;
+    this.config = config;
+    this.dryRun = options.dryRun ?? false;
+    this.prune = options.prune ?? false;
+    this.managedTag = options.tag ?? DEFAULT_MANAGED_TAG;
+    this.callOptions = options.signal ? { signal: options.signal } : undefined;
+    this.setFieldsMap = setFieldsMap;
+    this.mapFieldsMap = mapFieldsMap;
   }
-  return { changes: [...changes], summary, dryRun };
+
+  markAdopted(type: keyof ApplyConfig, id: string): void {
+    let ids = this.adoptedIds.get(type);
+    if (!ids) {
+      ids = new Set();
+      this.adoptedIds.set(type, ids);
+    }
+    ids.add(id);
+  }
+
+  isAdopted(type: keyof ApplyConfig, id: string): boolean {
+    return this.adoptedIds.get(type)?.has(id) ?? false;
+  }
+
+  buildResult(): ApplyResult {
+    const summary = { create: 0, update: 0, unchanged: 0, delete: 0 };
+    for (const change of this.changes) {
+      summary[change.action] += 1;
+    }
+    return { changes: [...this.changes], summary, dryRun: this.dryRun };
+  }
+
+  async runStep<T>(
+    type: keyof ApplyConfig,
+    key: string,
+    action: ApplyFailureAction,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      throw new KongApplyError({ type, key, action }, this.buildResult(), error);
+    }
+  }
 }
 
 function getMetadataPaths(
@@ -157,6 +335,462 @@ function normalizePluginInput<N extends string>(
   };
 }
 
+function normalizeApplyConfig<P extends readonly string[]>(
+  config: ApplyConfig<P>,
+): NormalizedApplyConfig {
+  return {
+    ...config,
+    plugins: config.plugins?.map((plugin) => normalizePluginInput(plugin)),
+  };
+}
+
+async function resolveReference(
+  state: ApplyState,
+  kind: RefResource,
+  refValue: unknown,
+): Promise<ResolvedRefValue> {
+  if (refValue === null) {
+    return null;
+  }
+  if (!isPlainObject(refValue)) {
+    return UNRESOLVED_REF;
+  }
+  const directId: unknown = Reflect.get(refValue, 'id');
+  if (typeof directId === 'string') {
+    return directId;
+  }
+  const rawLookup: unknown =
+    kind === 'consumers' ? Reflect.get(refValue, 'username') : Reflect.get(refValue, 'name');
+  if (typeof rawLookup !== 'string' || rawLookup.length === 0) {
+    return UNRESOLVED_REF;
+  }
+  const cached = state.knownIds[kind].get(rawLookup);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (state.pendingCreates[kind].has(rawLookup) || state.lookupMisses[kind].has(rawLookup)) {
+    return UNRESOLVED_REF;
+  }
+
+  const found =
+    kind === 'services'
+      ? await state.resources.services.find(rawLookup, state.callOptions)
+      : kind === 'routes'
+        ? await state.resources.routes.find(rawLookup, state.callOptions)
+        : await state.resources.consumers.find(rawLookup, state.callOptions);
+  if (found) {
+    state.knownIds[kind].set(rawLookup, found.id);
+    return found.id;
+  }
+  state.lookupMisses[kind].add(rawLookup);
+  return UNRESOLVED_REF;
+}
+
+async function resolveRefFields(
+  state: ApplyState,
+  refFields: readonly (readonly [string, RefResource])[],
+  desired: object,
+): Promise<Record<string, ResolvedRefValue>> {
+  const refs: Record<string, ResolvedRefValue> = {};
+  for (const [fieldName, kind] of refFields) {
+    const value: unknown = Reflect.get(desired, fieldName);
+    if (value !== undefined) {
+      refs[fieldName] = await resolveReference(state, kind, value);
+    }
+  }
+  return refs;
+}
+
+async function findAdoptedPlugin(
+  state: ApplyState,
+  item: PluginInput & { instance_name: string },
+  refs: Readonly<Record<string, ResolvedRefValue>>,
+): Promise<Plugin | undefined> {
+  const scopeService = refs.service ?? null;
+  const scopeRoute = refs.route ?? null;
+  const scopeConsumer = refs.consumer ?? null;
+  if (
+    scopeService === UNRESOLVED_REF ||
+    scopeRoute === UNRESOLVED_REF ||
+    scopeConsumer === UNRESOLVED_REF
+  ) {
+    return undefined;
+  }
+  try {
+    return await state.resources.plugins.findOnScope(
+      item.name,
+      { service: scopeService, route: scopeRoute, consumer: scopeConsumer },
+      state.callOptions,
+    );
+  } catch (error) {
+    if (error instanceof KongHttpError && error.status === 404) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+async function reconcileExistingEntity<E extends TaggedEntity>(params: {
+  state: ApplyState;
+  type: keyof ApplyConfig;
+  key: string;
+  desired: object;
+  existing: E;
+  pluginName?: string;
+  resolvedRefs?: Readonly<Record<string, ResolvedRefValue>>;
+  performUpdate: (patch: Record<string, unknown>) => Promise<void>;
+}): Promise<void> {
+  const { state, type, key, desired, existing, pluginName, resolvedRefs, performUpdate } = params;
+  const diff = diffEntity(desired, existing, {
+    setFields: getMetadataPaths(state.setFieldsMap, type, pluginName),
+    mapFields: getMetadataPaths(state.mapFieldsMap, type, pluginName),
+    managedTag: state.managedTag,
+    resolvedRefs,
+  });
+
+  if (diff.fields.length === 0) {
+    state.changes.push({ type, key, action: 'unchanged' });
+    return;
+  }
+
+  if (!state.dryRun) {
+    await state.runStep(type, key, 'update', () => performUpdate(diff.patch));
+  }
+  state.changes.push({ type, key, action: 'update', fields: diff.fields });
+}
+
+async function pruneManagedList<E extends TaggedEntity>(params: {
+  state: ApplyState;
+  type: keyof ApplyConfig;
+  managed: readonly E[];
+  isDesired: (entity: E) => boolean;
+  getChangeKey: (entity: E) => string;
+  deleteEntity: (id: string) => Promise<void>;
+}): Promise<void> {
+  const { state, type, managed, isDesired, getChangeKey, deleteEntity } = params;
+  for (const entity of managed) {
+    if (!Array.isArray(entity.tags) || !entity.tags.includes(state.managedTag)) {
+      continue;
+    }
+    if (state.isAdopted(type, entity.id) || isDesired(entity)) {
+      continue;
+    }
+    const key = getChangeKey(entity);
+    if (!state.dryRun) {
+      await state.runStep(type, key, 'delete', () => deleteEntity(entity.id));
+    }
+    state.changes.push({ type, key, action: 'delete' });
+  }
+}
+
+async function applyStandardResource<K extends StandardResourceType>(
+  state: ApplyState,
+  descriptor: StandardResourceDescriptor<K>,
+): Promise<void> {
+  type Input = StandardResourceModels[K]['input'];
+  const items = descriptor.items(state.config);
+  if (!items || items.length === 0) {
+    return;
+  }
+  const collection = descriptor.collection(state.resources);
+
+  for (const item of items) {
+    const key = readStringKey(item, descriptor.keyField);
+    const desired: Input = descriptor.prepare ? descriptor.prepare(item) : { ...item };
+
+    let existing = await state.runStep(descriptor.type, key, 'read', () =>
+      collection.find(key, state.callOptions),
+    );
+    let adopted = false;
+    let resolvedRefs: Record<string, ResolvedRefValue> | undefined;
+
+    if (!existing && descriptor.findAdopted && descriptor.refFields) {
+      const refFields = descriptor.refFields;
+      const findAdopted = descriptor.findAdopted;
+      resolvedRefs = await state.runStep(descriptor.type, key, 'read', () =>
+        resolveRefFields(state, refFields, desired),
+      );
+      const refs = resolvedRefs;
+      const foundByScope = await state.runStep(descriptor.type, key, 'read', () =>
+        findAdopted(state, item, refs),
+      );
+      if (foundByScope) {
+        existing = foundByScope;
+        adopted = true;
+        state.markAdopted(descriptor.type, foundByScope.id);
+      }
+    }
+
+    if (!existing) {
+      const createPayload = withManagedTags(desired, state.managedTag);
+      if (!state.dryRun) {
+        const created = await state.runStep(descriptor.type, key, 'create', () =>
+          collection.upsert(key, createPayload, state.callOptions),
+        );
+        if (descriptor.refKind) {
+          state.knownIds[descriptor.refKind].set(key, created.id);
+        }
+      } else if (descriptor.trackPending) {
+        state.pendingCreates[descriptor.trackPending].add(key);
+      }
+      state.changes.push({ type: descriptor.type, key, action: 'create' });
+      continue;
+    }
+
+    if (descriptor.refKind) {
+      state.knownIds[descriptor.refKind].set(key, existing.id);
+    }
+
+    if (descriptor.refFields && resolvedRefs === undefined) {
+      const refFields = descriptor.refFields;
+      resolvedRefs = await state.runStep(descriptor.type, key, 'read', () =>
+        resolveRefFields(state, refFields, desired),
+      );
+    }
+
+    const updateKey = adopted ? existing.id : key;
+    await reconcileExistingEntity({
+      state,
+      type: descriptor.type,
+      key,
+      desired,
+      existing,
+      pluginName: descriptor.getPluginName ? descriptor.getPluginName(item) : undefined,
+      resolvedRefs,
+      performUpdate: async (patch) => {
+        await collection.update(updateKey, toTypedPatch<Input>(patch), state.callOptions);
+      },
+    });
+  }
+}
+
+async function pruneStandardResource<K extends StandardResourceType>(
+  state: ApplyState,
+  descriptor: StandardResourceDescriptor<K>,
+): Promise<void> {
+  const collection = descriptor.collection(state.resources);
+  const desiredKeys = new Set(
+    (descriptor.items(state.config) ?? []).map((item) => readStringKey(item, descriptor.keyField)),
+  );
+  const managed = await state.runStep(descriptor.type, '*', 'read', () =>
+    collection.all({ tags: [state.managedTag] }, state.callOptions),
+  );
+  await pruneManagedList({
+    state,
+    type: descriptor.type,
+    managed,
+    isDesired: (entity) => desiredKeys.has(readStringKey(entity, descriptor.keyField)),
+    getChangeKey: (entity) => readStringKey(entity, descriptor.keyField),
+    deleteEntity: (id) => collection.delete(id, state.callOptions),
+  });
+}
+
+function defineStandardResource<K extends StandardResourceType>(
+  descriptor: StandardResourceDescriptor<K>,
+): ResourceSpec {
+  return {
+    type: descriptor.type,
+    apply: (state) => applyStandardResource(state, descriptor),
+    prune: (state) => pruneStandardResource(state, descriptor),
+  };
+}
+
+async function fetchUpstreamTargets(
+  state: ApplyState,
+  upstreamName: string,
+  tag?: string,
+): Promise<Target[]> {
+  const targetCollection = state.resources.upstreams.targets(upstreamName);
+  try {
+    return await targetCollection.all(tag ? { tags: [tag] } : undefined, state.callOptions);
+  } catch (error) {
+    if (state.dryRun && error instanceof KongHttpError && error.status === 404) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+async function applyTargets(state: ApplyState): Promise<void> {
+  const items = state.config.targets;
+  if (!items || items.length === 0) {
+    return;
+  }
+
+  const targetsByUpstream = new Map<string, Target[]>();
+
+  for (const item of items) {
+    const { upstream, ...rest } = item;
+    const changeKey = `${upstream}/${item.target}`;
+    const normalizedTarget = normalizeTargetAddress(item.target);
+
+    let existingList = targetsByUpstream.get(upstream);
+    if (existingList === undefined) {
+      if (state.pendingCreates.upstreams.has(upstream)) {
+        existingList = [];
+      } else {
+        existingList = await state.runStep('targets', changeKey, 'read', () =>
+          fetchUpstreamTargets(state, upstream),
+        );
+      }
+      targetsByUpstream.set(upstream, existingList);
+    }
+
+    const existing = existingList.find(
+      (t) => normalizeTargetAddress(t.target) === normalizedTarget,
+    );
+    if (!existing) {
+      const createPayload: NestedInput<TargetInput, 'upstream'> = withManagedTags(
+        rest,
+        state.managedTag,
+      );
+      if (!state.dryRun) {
+        const created = await state.runStep('targets', changeKey, 'create', () =>
+          state.resources.upstreams.targets(upstream).create(createPayload, state.callOptions),
+        );
+        existingList.push(created);
+      }
+      state.changes.push({ type: 'targets', key: changeKey, action: 'create' });
+      continue;
+    }
+
+    const desiredForDiff: NestedInput<TargetInput, 'upstream'> = {
+      ...rest,
+      target: normalizedTarget,
+    };
+    await reconcileExistingEntity({
+      state,
+      type: 'targets',
+      key: changeKey,
+      desired: desiredForDiff,
+      existing,
+      performUpdate: async (patch) => {
+        const typedPatch = toTypedPatch<NestedInput<TargetInput, 'upstream'>>(patch);
+        const updated = await state.resources.upstreams
+          .targets(upstream)
+          .update(existing.id, typedPatch, state.callOptions);
+        const idx = existingList.indexOf(existing);
+        if (idx !== -1) {
+          existingList[idx] = updated;
+        }
+      },
+    });
+  }
+}
+
+async function pruneTargets(state: ApplyState): Promise<void> {
+  const namedUpstreams = new Set<string>([
+    ...(state.config.upstreams ?? []).map((u) => u.name),
+    ...(state.config.targets ?? []).map((t) => t.upstream),
+  ]);
+  const desiredTargetsByUpstream = new Map<string, Set<string>>();
+  for (const t of state.config.targets ?? []) {
+    let set = desiredTargetsByUpstream.get(t.upstream);
+    if (!set) {
+      set = new Set();
+      desiredTargetsByUpstream.set(t.upstream, set);
+    }
+    set.add(normalizeTargetAddress(t.target));
+  }
+
+  for (const upstreamName of namedUpstreams) {
+    if (state.pendingCreates.upstreams.has(upstreamName)) {
+      continue;
+    }
+    const managedTargets = await state.runStep('targets', `${upstreamName}/*`, 'read', () =>
+      fetchUpstreamTargets(state, upstreamName, state.managedTag),
+    );
+    const desiredForUpstream = desiredTargetsByUpstream.get(upstreamName) ?? new Set<string>();
+    await pruneManagedList({
+      state,
+      type: 'targets',
+      managed: managedTargets,
+      isDesired: (target) => desiredForUpstream.has(normalizeTargetAddress(target.target)),
+      getChangeKey: (target) => `${upstreamName}/${target.target}`,
+      deleteEntity: (id) =>
+        state.resources.upstreams.targets(upstreamName).delete(id, state.callOptions),
+    });
+  }
+}
+
+const APPLY_RESOURCES: readonly ResourceSpec[] = [
+  defineStandardResource({
+    type: 'certificates',
+    keyField: 'id',
+    collection: (r) => r.certificates,
+    items: (c) => c.certificates,
+  }),
+  defineStandardResource({
+    type: 'ca_certificates',
+    keyField: 'id',
+    collection: (r) => r.caCertificates,
+    items: (c) => c.ca_certificates,
+  }),
+  defineStandardResource({
+    type: 'snis',
+    keyField: 'name',
+    collection: (r) => r.snis,
+    items: (c) => c.snis,
+  }),
+  defineStandardResource({
+    type: 'vaults',
+    keyField: 'prefix',
+    collection: (r) => r.vaults,
+    items: (c) => c.vaults,
+  }),
+  defineStandardResource({
+    type: 'upstreams',
+    keyField: 'name',
+    collection: (r) => r.upstreams,
+    items: (c) => c.upstreams,
+    trackPending: 'upstreams',
+  }),
+  {
+    type: 'targets',
+    apply: applyTargets,
+    prune: pruneTargets,
+  },
+  defineStandardResource({
+    type: 'services',
+    keyField: 'name',
+    collection: (r) => r.services,
+    items: (c) => c.services,
+    refKind: 'services',
+    trackPending: 'services',
+    prepare: expandServiceInput,
+  }),
+  defineStandardResource({
+    type: 'routes',
+    keyField: 'name',
+    collection: (r) => r.routes,
+    items: (c) => c.routes,
+    refKind: 'routes',
+    trackPending: 'routes',
+    refFields: [['service', 'services']],
+  }),
+  defineStandardResource({
+    type: 'consumers',
+    keyField: 'username',
+    collection: (r) => r.consumers,
+    items: (c) => c.consumers,
+    refKind: 'consumers',
+    trackPending: 'consumers',
+  }),
+  defineStandardResource({
+    type: 'plugins',
+    keyField: 'instance_name',
+    collection: (r) => r.plugins,
+    items: (c) => c.plugins,
+    refFields: [
+      ['service', 'services'],
+      ['route', 'routes'],
+      ['consumer', 'consumers'],
+    ],
+    findAdopted: findAdoptedPlugin,
+    getPluginName: (item) => item.name,
+  }),
+];
+
 /**
  * Applies a declarative configuration to Kong in dependency order.
  * Accepts optional `setFieldsMap` and `mapFieldsMap` metadata maps (defaulting
@@ -164,502 +798,29 @@ function normalizePluginInput<N extends string>(
  * schema metadata explicitly.
  */
 export async function runApply<const P extends readonly string[] = string[]>(
-  resources: KongResources & { readonly plugins: PluginsApi },
+  resources: ApplyResources,
   config: ApplyConfig<P>,
   options: ApplyOptions = {},
   setFieldsMap: Readonly<Record<string, readonly string[]>> = SET_FIELDS,
   mapFieldsMap: Readonly<Record<string, readonly string[]>> = MAP_FIELDS,
 ): Promise<ApplyResult> {
-  const dryRun = options.dryRun ?? false;
-  const prune = options.prune ?? false;
-  const managedTag = options.tag ?? DEFAULT_MANAGED_TAG;
+  const state = new ApplyState(
+    resources,
+    normalizeApplyConfig(config),
+    options,
+    setFieldsMap,
+    mapFieldsMap,
+  );
 
-  const changes: ApplyChange[] = [];
-
-  const knownIds: Record<RefResource, Map<string, string>> = {
-    services: new Map(),
-    routes: new Map(),
-    consumers: new Map(),
-  };
-  const lookupMisses: Record<RefResource, Set<string>> = {
-    services: new Set(),
-    routes: new Set(),
-    consumers: new Set(),
-  };
-  const pendingCreates: Record<RefResource | 'upstreams', Set<string>> = {
-    services: new Set(),
-    routes: new Set(),
-    consumers: new Set(),
-    upstreams: new Set(),
-  };
-
-  async function resolveReference(kind: RefResource, refValue: unknown): Promise<ResolvedRefValue> {
-    if (refValue === null) {
-      return null;
-    }
-    if (!isPlainObject(refValue)) {
-      return UNRESOLVED_REF;
-    }
-    const directId: unknown = Reflect.get(refValue, 'id');
-    if (typeof directId === 'string') {
-      return directId;
-    }
-    const rawLookup: unknown =
-      kind === 'consumers' ? Reflect.get(refValue, 'username') : Reflect.get(refValue, 'name');
-    if (typeof rawLookup !== 'string' || rawLookup.length === 0) {
-      return UNRESOLVED_REF;
-    }
-    const cached = knownIds[kind].get(rawLookup);
-    if (cached !== undefined) {
-      return cached;
-    }
-    if (pendingCreates[kind].has(rawLookup) || lookupMisses[kind].has(rawLookup)) {
-      return UNRESOLVED_REF;
-    }
-
-    const found =
-      kind === 'services'
-        ? await resources.services.find(rawLookup)
-        : kind === 'routes'
-          ? await resources.routes.find(rawLookup)
-          : await resources.consumers.find(rawLookup);
-    if (found) {
-      knownIds[kind].set(rawLookup, found.id);
-      return found.id;
-    }
-    lookupMisses[kind].add(rawLookup);
-    return UNRESOLVED_REF;
+  for (const resource of APPLY_RESOURCES) {
+    await resource.apply(state);
   }
 
-  async function resolveRefFields(
-    refFields: readonly (readonly [string, RefResource])[],
-    desired: object,
-  ): Promise<Record<string, ResolvedRefValue>> {
-    const refs: Record<string, ResolvedRefValue> = {};
-    for (const [fieldName, kind] of refFields) {
-      const value: unknown = Reflect.get(desired, fieldName);
-      if (value !== undefined) {
-        refs[fieldName] = await resolveReference(kind, value);
-      }
-    }
-    return refs;
-  }
-
-  async function runStep<T>(
-    type: keyof ApplyConfig,
-    key: string,
-    action: ApplyChange['action'],
-    fn: () => Promise<T>,
-  ): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      throw new KongApplyError({ type, key, action }, buildResult(changes, dryRun), error);
+  if (state.prune) {
+    for (const resource of [...APPLY_RESOURCES].reverse()) {
+      await resource.prune(state);
     }
   }
 
-  async function applyEntity<
-    E extends TaggedEntity,
-    I extends TaggedInput,
-    Item extends I,
-  >(params: {
-    type: StandardResourceType;
-    collection: Collection<E, I>;
-    items: readonly Item[] | undefined;
-    keyField: keyof E & keyof Item & string;
-    refKind?: RefResource;
-    trackPending?: RefResource | 'upstreams';
-    prepare?: (item: Item) => I;
-    refFields?: readonly (readonly [string, RefResource])[];
-    findAdopted?: (
-      item: Item,
-      resolvedRefs: Readonly<Record<string, ResolvedRefValue>>,
-    ) => Promise<E | undefined>;
-    getPluginName?: (item: Item) => string;
-  }): Promise<void> {
-    if (!params.items) {
-      return;
-    }
-    for (const item of params.items) {
-      const key = readStringKey(item, params.keyField);
-      const desired: I = params.prepare ? params.prepare(item) : { ...item };
-
-      let existing = await runStep(params.type, key, 'unchanged', () =>
-        params.collection.find(key),
-      );
-      let adopted = false;
-      let resolvedRefs: Record<string, ResolvedRefValue> | undefined;
-
-      if (!existing && params.findAdopted && params.refFields) {
-        const refFields = params.refFields;
-        const findAdopted = params.findAdopted;
-        resolvedRefs = await runStep(params.type, key, 'unchanged', () =>
-          resolveRefFields(refFields, desired),
-        );
-        const foundByScope = await runStep(params.type, key, 'unchanged', () =>
-          findAdopted(item, resolvedRefs!),
-        );
-        if (foundByScope) {
-          existing = foundByScope;
-          adopted = true;
-        }
-      }
-
-      if (!existing) {
-        const createPayload = withManagedTags(desired, managedTag);
-        if (!dryRun) {
-          const created = await runStep(params.type, key, 'create', () =>
-            params.collection.upsert(key, createPayload),
-          );
-          if (params.refKind) {
-            knownIds[params.refKind].set(key, created.id);
-          }
-        } else if (params.trackPending) {
-          pendingCreates[params.trackPending].add(key);
-        }
-        changes.push({ type: params.type, key, action: 'create' });
-        continue;
-      }
-
-      if (params.refKind) {
-        knownIds[params.refKind].set(key, existing.id);
-      }
-
-      if (params.refFields && resolvedRefs === undefined) {
-        const refFields = params.refFields;
-        resolvedRefs = await runStep(params.type, key, 'update', () =>
-          resolveRefFields(refFields, desired),
-        );
-      }
-
-      const pluginName = params.getPluginName ? params.getPluginName(item) : undefined;
-      const diff = diffEntity(desired, existing, {
-        setFields: getMetadataPaths(setFieldsMap, params.type, pluginName),
-        mapFields: getMetadataPaths(mapFieldsMap, params.type, pluginName),
-        managedTag,
-        resolvedRefs,
-      });
-
-      if (diff.fields.length === 0) {
-        changes.push({ type: params.type, key, action: 'unchanged' });
-        continue;
-      }
-
-      if (!dryRun) {
-        const updateKey = adopted ? existing.id : key;
-        const patch = toTypedPatch<I>(diff.patch);
-        await runStep(params.type, key, 'update', () => params.collection.update(updateKey, patch));
-      }
-      changes.push({ type: params.type, key, action: 'update', fields: diff.fields });
-    }
-  }
-
-  async function pruneEntity<E extends TaggedEntity, I, Item extends object>(params: {
-    type: StandardResourceType;
-    collection: Collection<E, I>;
-    items: readonly Item[] | undefined;
-    keyField: keyof E & keyof Item & string;
-  }): Promise<void> {
-    const desiredKeys = new Set(
-      (params.items ?? []).map((item) => readStringKey(item, params.keyField)),
-    );
-    const managed = await runStep(params.type, '*', 'delete', () =>
-      params.collection.all({ tags: [managedTag] }),
-    );
-    for (const entity of managed) {
-      if (!Array.isArray(entity.tags) || !entity.tags.includes(managedTag)) {
-        continue;
-      }
-      const key = readStringKey(entity, params.keyField);
-      if (desiredKeys.has(key)) {
-        continue;
-      }
-      if (!dryRun) {
-        await runStep(params.type, key, 'delete', () => params.collection.delete(entity.id));
-      }
-      changes.push({ type: params.type, key, action: 'delete' });
-    }
-  }
-
-  const pluginItems = config.plugins?.map((plugin) => normalizePluginInput(plugin));
-
-  // Apply 1..5: certificates, ca_certificates, snis, vaults, upstreams
-  await applyEntity({
-    type: 'certificates',
-    collection: resources.certificates,
-    items: config.certificates,
-    keyField: 'id',
-  });
-  await applyEntity({
-    type: 'ca_certificates',
-    collection: resources.caCertificates,
-    items: config.ca_certificates,
-    keyField: 'id',
-  });
-  await applyEntity({
-    type: 'snis',
-    collection: resources.snis,
-    items: config.snis,
-    keyField: 'name',
-  });
-  await applyEntity({
-    type: 'vaults',
-    collection: resources.vaults,
-    items: config.vaults,
-    keyField: 'prefix',
-  });
-  await applyEntity({
-    type: 'upstreams',
-    collection: resources.upstreams,
-    items: config.upstreams,
-    keyField: 'name',
-    trackPending: 'upstreams',
-  });
-
-  // Apply 6: targets (created via POST below their upstream; matched by normalized target address)
-  if (config.targets && config.targets.length > 0) {
-    const targetsByUpstream = new Map<string, Target[]>();
-
-    for (const item of config.targets) {
-      const { upstream, ...rest } = item;
-      const changeKey = `${upstream}/${item.target}`;
-      const normalizedTarget = normalizeTargetAddress(item.target);
-      const targetCollection = resources.upstreams.targets(upstream);
-
-      let existingList = targetsByUpstream.get(upstream);
-      if (existingList === undefined) {
-        if (pendingCreates.upstreams.has(upstream)) {
-          existingList = [];
-        } else {
-          existingList = await runStep('targets', changeKey, 'unchanged', async () => {
-            try {
-              return await targetCollection.all();
-            } catch (error) {
-              if (dryRun && error instanceof KongHttpError && error.status === 404) {
-                return [];
-              }
-              throw error;
-            }
-          });
-        }
-        targetsByUpstream.set(upstream, existingList);
-      }
-
-      const existing = existingList.find(
-        (t) => normalizeTargetAddress(t.target) === normalizedTarget,
-      );
-      if (!existing) {
-        const createPayload: NestedInput<TargetInput, 'upstream'> = {
-          ...rest,
-          tags: buildCreateTags(rest.tags, managedTag),
-        };
-        if (!dryRun) {
-          const created = await runStep('targets', changeKey, 'create', () =>
-            targetCollection.create(createPayload),
-          );
-          existingList.push(created);
-        }
-        changes.push({ type: 'targets', key: changeKey, action: 'create' });
-        continue;
-      }
-
-      const desiredForDiff: NestedInput<TargetInput, 'upstream'> = {
-        ...rest,
-        target: normalizedTarget,
-      };
-      const diff = diffEntity(desiredForDiff, existing, {
-        setFields: getMetadataPaths(setFieldsMap, 'targets'),
-        mapFields: getMetadataPaths(mapFieldsMap, 'targets'),
-        managedTag,
-      });
-
-      if (diff.fields.length === 0) {
-        changes.push({ type: 'targets', key: changeKey, action: 'unchanged' });
-        continue;
-      }
-
-      if (!dryRun) {
-        const patch = toTypedPatch<NestedInput<TargetInput, 'upstream'>>(diff.patch);
-        const updated = await runStep('targets', changeKey, 'update', () =>
-          targetCollection.update(existing.id, patch),
-        );
-        const idx = existingList.indexOf(existing);
-        if (idx !== -1) {
-          existingList[idx] = updated;
-        }
-      }
-      changes.push({ type: 'targets', key: changeKey, action: 'update', fields: diff.fields });
-    }
-  }
-
-  // Apply 7..10: services, routes, consumers, plugins
-  await applyEntity({
-    type: 'services',
-    collection: resources.services,
-    items: config.services,
-    keyField: 'name',
-    refKind: 'services',
-    trackPending: 'services',
-    prepare: expandServiceInput,
-  });
-  await applyEntity({
-    type: 'routes',
-    collection: resources.routes,
-    items: config.routes,
-    keyField: 'name',
-    refKind: 'routes',
-    trackPending: 'routes',
-    refFields: [['service', 'services']],
-  });
-  await applyEntity({
-    type: 'consumers',
-    collection: resources.consumers,
-    items: config.consumers,
-    keyField: 'username',
-    refKind: 'consumers',
-    trackPending: 'consumers',
-  });
-  await applyEntity({
-    type: 'plugins',
-    collection: resources.plugins,
-    items: pluginItems,
-    keyField: 'instance_name',
-    refFields: [
-      ['service', 'services'],
-      ['route', 'routes'],
-      ['consumer', 'consumers'],
-    ],
-    findAdopted: async (item, refs) => {
-      const scopeService = refs.service ?? null;
-      const scopeRoute = refs.route ?? null;
-      const scopeConsumer = refs.consumer ?? null;
-      if (
-        scopeService === UNRESOLVED_REF ||
-        scopeRoute === UNRESOLVED_REF ||
-        scopeConsumer === UNRESOLVED_REF
-      ) {
-        return undefined;
-      }
-      try {
-        return await resources.plugins.findOnScope(item.name, {
-          service: scopeService,
-          route: scopeRoute,
-          consumer: scopeConsumer,
-        });
-      } catch (error) {
-        if (error instanceof KongHttpError && error.status === 404) {
-          return undefined;
-        }
-        throw error;
-      }
-    },
-    getPluginName: (item) => item.name,
-  });
-
-  // Prune in reverse dependency order
-  if (prune) {
-    await pruneEntity({
-      type: 'plugins',
-      collection: resources.plugins,
-      items: pluginItems,
-      keyField: 'instance_name',
-    });
-    await pruneEntity({
-      type: 'consumers',
-      collection: resources.consumers,
-      items: config.consumers,
-      keyField: 'username',
-    });
-    await pruneEntity({
-      type: 'routes',
-      collection: resources.routes,
-      items: config.routes,
-      keyField: 'name',
-    });
-    await pruneEntity({
-      type: 'services',
-      collection: resources.services,
-      items: config.services,
-      keyField: 'name',
-    });
-
-    // Reverse 6: targets (pruned per upstream named in `upstreams` or `targets`)
-    const namedUpstreams = new Set<string>([
-      ...(config.upstreams ?? []).map((u) => u.name),
-      ...(config.targets ?? []).map((t) => t.upstream),
-    ]);
-    const desiredTargetsByUpstream = new Map<string, Set<string>>();
-    for (const t of config.targets ?? []) {
-      let set = desiredTargetsByUpstream.get(t.upstream);
-      if (!set) {
-        set = new Set();
-        desiredTargetsByUpstream.set(t.upstream, set);
-      }
-      set.add(normalizeTargetAddress(t.target));
-    }
-
-    for (const upstreamName of namedUpstreams) {
-      if (pendingCreates.upstreams.has(upstreamName)) {
-        continue;
-      }
-      const targetCollection = resources.upstreams.targets(upstreamName);
-      const managedTargets = await runStep('targets', `${upstreamName}/*`, 'delete', async () => {
-        try {
-          return await targetCollection.all({ tags: [managedTag] });
-        } catch (error) {
-          if (dryRun && error instanceof KongHttpError && error.status === 404) {
-            return [];
-          }
-          throw error;
-        }
-      });
-      const desiredForUpstream = desiredTargetsByUpstream.get(upstreamName) ?? new Set<string>();
-      for (const target of managedTargets) {
-        if (!Array.isArray(target.tags) || !target.tags.includes(managedTag)) {
-          continue;
-        }
-        if (desiredForUpstream.has(normalizeTargetAddress(target.target))) {
-          continue;
-        }
-        const changeKey = `${upstreamName}/${target.target}`;
-        if (!dryRun) {
-          await runStep('targets', changeKey, 'delete', () => targetCollection.delete(target.id));
-        }
-        changes.push({ type: 'targets', key: changeKey, action: 'delete' });
-      }
-    }
-
-    await pruneEntity({
-      type: 'upstreams',
-      collection: resources.upstreams,
-      items: config.upstreams,
-      keyField: 'name',
-    });
-    await pruneEntity({
-      type: 'vaults',
-      collection: resources.vaults,
-      items: config.vaults,
-      keyField: 'prefix',
-    });
-    await pruneEntity({
-      type: 'snis',
-      collection: resources.snis,
-      items: config.snis,
-      keyField: 'name',
-    });
-    await pruneEntity({
-      type: 'ca_certificates',
-      collection: resources.caCertificates,
-      items: config.ca_certificates,
-      keyField: 'id',
-    });
-    await pruneEntity({
-      type: 'certificates',
-      collection: resources.certificates,
-      items: config.certificates,
-      keyField: 'id',
-    });
-  }
-
-  return buildResult(changes, dryRun);
+  return state.buildResult();
 }

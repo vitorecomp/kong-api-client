@@ -1,4 +1,4 @@
-import type { ApplyChange, ApplyConfig, ApplyResult } from './apply/apply.js';
+import type { ApplyConfig, ApplyResult } from './apply/apply.js';
 import type { HttpMethod } from './transport.js';
 
 /** Base error class for all errors thrown by `kong-api-client`. */
@@ -103,13 +103,17 @@ export class KongApplyError extends KongError {
     /** Entity key (`<upstream>/<target>` for targets). */
     key: string;
     /** Action attempted when the error occurred. */
-    action: ApplyChange['action'];
+    action: 'read' | 'create' | 'update' | 'delete';
   };
   /** Changes completed before the failure. */
   readonly result: ApplyResult;
 
   constructor(
-    failed: { type: keyof ApplyConfig; key: string; action: ApplyChange['action'] },
+    failed: {
+      type: keyof ApplyConfig;
+      key: string;
+      action: 'read' | 'create' | 'update' | 'delete';
+    },
     result: ApplyResult,
     cause: unknown,
   ) {
