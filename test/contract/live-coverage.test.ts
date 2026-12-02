@@ -18,7 +18,9 @@ interface CoverageJsonReport {
   unsatisfiedExceptions: Array<{ operation: string; expectedStatus: number; statuses: number[] }>;
   staleExceptions: Array<{ operation: string; exceptionStatus: number; statuses: number[] }>;
   unknownExceptions: string[];
+  exceptionsWithoutReason: string[];
   missing: Array<{ operation: string; statuses: number[] }>;
+  unmatchedRequests: Array<{ method: string; path: string; status: number }>;
 }
 
 interface FixtureLogEntry {
@@ -31,7 +33,7 @@ interface FixtureException {
   method: string;
   template: string;
   status: number;
-  reason: string;
+  reason?: string;
 }
 
 const tempDirs: string[] = [];
@@ -281,4 +283,85 @@ describe('scripts/live-coverage.mjs contract', () => {
     expect(run.stdout).toContain('[ok] GET /services');
     expect(run.stdout).toContain('[missing] POST /services');
   });
+
+  it(
+    'fails strict mode when an exception has no reason (missing, empty, or whitespace)',
+    { timeout: 30_000 },
+    () => {
+      const emptyRun = runCoverageScript({ requests: [], mode: 'report', json: true });
+      const allOps = emptyRun.parsed!.missing.map((m) => m.operation);
+
+      const fullRequests: FixtureLogEntry[] = allOps.map((op) => {
+        const spaceIdx = op.indexOf(' ');
+        const method = op.slice(0, spaceIdx);
+        const template = op.slice(spaceIdx + 1);
+        if (
+          (method === 'GET' && template === '/clustering/status') ||
+          (method === 'GET' && template === '/clustering/data-planes') ||
+          (method === 'POST' && template === '/acme')
+        ) {
+          return { method, path: template, status: 400 };
+        }
+        return { method, path: concretePathForTemplate(template), status: 200 };
+      });
+
+      const unreasonedExceptions: FixtureException[] = [
+        { method: 'GET', template: '/clustering/status', status: 400 },
+        { method: 'GET', template: '/clustering/data-planes', status: 400, reason: '' },
+        { method: 'POST', template: '/acme', status: 400, reason: '   ' },
+      ];
+
+      const strictJson = runCoverageScript({
+        requests: fullRequests,
+        exceptions: unreasonedExceptions,
+        mode: 'strict',
+        json: true,
+      });
+      expect(strictJson.status).toBe(1);
+      expect(strictJson.parsed?.exceptionsWithoutReason).toEqual([
+        'GET /clustering/status',
+        'GET /clustering/data-planes',
+        'POST /acme',
+      ]);
+
+      const reportText = runCoverageScript({
+        requests: fullRequests,
+        exceptions: unreasonedExceptions,
+        mode: 'report',
+        json: false,
+      });
+      expect(reportText.status).toBe(0);
+      expect(reportText.stdout).toContain('3 without reason');
+      expect(reportText.stdout).toContain('Exceptions without a reason (3):');
+      expect(reportText.stdout).toContain('[no-reason] GET /clustering/status');
+      expect(reportText.stdout).toContain('[no-reason] GET /clustering/data-planes');
+      expect(reportText.stdout).toContain('[no-reason] POST /acme');
+    },
+  );
+
+  it(
+    'reports requests that match no supported operation (unknown path or unsupported method)',
+    { timeout: 30_000 },
+    () => {
+      const requests: FixtureLogEntry[] = [
+        { method: 'GET', path: '/services', status: 200 },
+        { method: 'GET', path: '/does-not-exist/extra', status: 404 },
+        { method: 'DELETE', path: '/status', status: 405 },
+      ];
+
+      const jsonRun = runCoverageScript({ requests, mode: 'report', json: true });
+      expect(jsonRun.status).toBe(0);
+      expect(jsonRun.parsed?.unmatchedRequests).toEqual([
+        { method: 'GET', path: '/does-not-exist/extra', status: 404 },
+        { method: 'DELETE', path: '/status', status: 405 },
+      ]);
+
+      const textRun = runCoverageScript({ requests, mode: 'report', json: false });
+      expect(textRun.status).toBe(0);
+      expect(textRun.stdout).toContain('Unmatched reqs:   2');
+      expect(textRun.stdout).toContain('Unmatched requests (2):');
+      expect(textRun.stdout).toContain('[unmatched] GET /does-not-exist/extra (404)');
+      expect(textRun.stdout).toContain('[unmatched] DELETE /status (405)');
+    },
+  );
 });

@@ -413,10 +413,11 @@ describe('live plugins: enable() and proxy behaviour', () => {
     }
   });
 
-  it('behaviour 1/7 (key-auth): allows requests before enable, then 401 without key and 200 with consumer key', async () => {
+  it('behaviour 1/7 (key-auth): allows requests before enable, then 401 without or with wrong key and 200 with consumer identity', async () => {
     const { routeName, routePath, cleanup } = await createEchoRoute('beh-keyauth');
     const consumerUsername = unique('ka-user');
     const apiKey = unique('ka-secret');
+    const wrongKey = unique('ka-wrong');
     const probe = unique('ka-probe');
 
     let pluginId: string | undefined;
@@ -451,7 +452,17 @@ describe('live plugins: enable() and proxy behaviour', () => {
         }
       });
 
-      // With valid consumer key: 200
+      // With wrong key: 401
+      await eventually(async () => {
+        const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`, {
+          headers: { apikey: wrongKey },
+        });
+        if (res.status !== 401) {
+          throw new Error(`Expected 401 with wrong key, got ${res.status}`);
+        }
+      });
+
+      // With valid consumer key: 200 and upstream sees the consumer identity headers
       const authed = await eventually(async () => {
         const res = await fetch(`${env.proxyUrl}${routePath}/${probe}`, {
           headers: { apikey: apiKey },
@@ -462,6 +473,8 @@ describe('live plugins: enable() and proxy behaviour', () => {
         return parseEchoBody(await res.json());
       });
       expect(authed.path).toBe(`/echo/${probe}`);
+      expect(authed.headers['x-consumer-username']).toBe(consumerUsername);
+      expect(authed.headers['x-consumer-id']).toBe(consumer.id);
     } finally {
       if (pluginId) {
         await deleteIgnoringNotFound(() => kong.plugins.delete(pluginId!));

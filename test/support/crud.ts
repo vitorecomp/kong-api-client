@@ -91,6 +91,46 @@ export async function deleteIgnoringNotFound(action: () => Promise<void>): Promi
 }
 
 /**
+ * Deletes every id in order (ignoring 404 responses). When the test body
+ * already threw (`hasPrimaryError`), cleanup failures are logged and the
+ * original error is rethrown so it is never masked.
+ */
+export async function cleanupCreatedIds(
+  ids: Iterable<string>,
+  remove: (id: string) => Promise<void>,
+  outcome: { hasPrimaryError: boolean; primaryError: unknown },
+): Promise<void> {
+  const cleanupErrors: unknown[] = [];
+  for (const id of ids) {
+    try {
+      await deleteIgnoringNotFound(() => remove(id));
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+
+  if (outcome.hasPrimaryError) {
+    if (cleanupErrors.length > 0) {
+      console.error(
+        `CRUD cleanup failed after test error (${cleanupErrors.length} error(s)):`,
+        ...cleanupErrors,
+      );
+    }
+    throw outcome.primaryError;
+  }
+
+  if (cleanupErrors.length === 1) {
+    throw cleanupErrors[0];
+  }
+  if (cleanupErrors.length > 1) {
+    throw new AggregateError(
+      cleanupErrors,
+      `CRUD cleanup failed for ${cleanupErrors.length} entities`,
+    );
+  }
+}
+
+/**
  * Returns a runner that exercises full CRUD and real-page pagination on a Kong
  * collection: `create`, `get` (by id and optional secondary key), `update`
  * (`PATCH`), `upsert` (`PUT`), `list` / `iterate` / `all` across real pages
@@ -111,6 +151,8 @@ export function exerciseCollection<E extends { id: string }, I>(
     const supportsTags = options.supportsTags ?? true;
     const tag = supportsTags ? unique('crud-tag') : undefined;
     const createdIds = new Set<string>();
+    let primaryError: unknown;
+    let hasPrimaryError = false;
 
     try {
       // 1. Create
@@ -136,6 +178,7 @@ export function exerciseCollection<E extends { id: string }, I>(
       update.assertUpdated(updated, created);
 
       const afterUpdate = await collection.get(created.id);
+      expect(afterUpdate.id).toBe(created.id);
       update.assertUpdated(afterUpdate, created);
 
       // 4. Real-page pagination across 3 entities sharing one unique tag
@@ -180,29 +223,35 @@ export function exerciseCollection<E extends { id: string }, I>(
         createdIds.delete(id);
       }
 
-      // 5. Replace / upsert (PUT) — verify omitted field resets to default
+      // 5. Replace / upsert (PUT) — verify same entity replaced and omitted field resets to default
       const upsertKey = upsert.getKey
         ? upsert.getKey(afterUpdate)
         : getKey
           ? getKey(afterUpdate)
           : afterUpdate.id;
       const upserted = await collection.upsert(upsertKey, upsert.makeInput(afterUpdate, tag));
-      expect(typeof upserted.id).toBe('string');
       createdIds.add(upserted.id);
+      expect(upserted.id).toBe(afterUpdate.id);
       upsert.assertUpserted(upserted, afterUpdate);
 
       const afterUpsert = await collection.get(upserted.id);
+      expect(afterUpsert.id).toBe(afterUpdate.id);
       upsert.assertUpserted(afterUpsert, afterUpdate);
 
       // 6. Delete and confirm find() returns undefined afterwards
       await collection.delete(afterUpsert.id);
       createdIds.delete(afterUpsert.id);
       await expect(collection.find(afterUpsert.id)).resolves.toBeUndefined();
-    } finally {
-      for (const id of [...createdIds].reverse()) {
-        await deleteIgnoringNotFound(() => (cleanup ? cleanup(id) : collection.delete(id)));
-      }
+    } catch (error) {
+      primaryError = error;
+      hasPrimaryError = true;
     }
+
+    await cleanupCreatedIds(
+      [...createdIds].reverse(),
+      (id) => (cleanup ? cleanup(id) : collection.delete(id)),
+      { hasPrimaryError, primaryError },
+    );
   };
 }
 
@@ -213,7 +262,7 @@ export function exerciseCollection<E extends { id: string }, I>(
  * Curried so TypeScript infers `E` and `I` from `singleton` first and gives
  * full contextual typing to every callback in `options`.
  */
-export function exerciseSingleton<E, I>(
+export function exerciseSingleton<E extends { id: string }, I>(
   singleton: Singleton<E, I>,
 ): (options: SingletonCrudOptions<E, I>) => Promise<void> {
   return async (options) => {
@@ -224,18 +273,23 @@ export function exerciseSingleton<E, I>(
 
     const found = await singleton.find();
     expect(found).toBeDefined();
+    expect(found?.id).toBe(initial.id);
 
     const patchBody = isPatchBuilder(update.patch) ? update.patch(initial) : update.patch;
     const updated = await singleton.update(patchBody);
+    expect(updated.id).toBe(initial.id);
     update.assertUpdated(updated, initial);
 
     const afterUpdate = await singleton.get();
+    expect(afterUpdate.id).toBe(initial.id);
     update.assertUpdated(afterUpdate, initial);
 
     const upserted = await singleton.upsert(upsert.makeInput(afterUpdate));
+    expect(upserted.id).toBe(afterUpdate.id);
     upsert.assertUpserted(upserted, afterUpdate);
 
     const afterUpsert = await singleton.get();
+    expect(afterUpsert.id).toBe(afterUpdate.id);
     upsert.assertUpserted(afterUpsert, afterUpdate);
   };
 }

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { expandServiceInput, expandServiceUrl } from '../../src/apply/url.js';
-import type { ApplyConfig, ServiceInput } from '../../src/index.js';
+import {
+  KongApplyError,
+  KongHttpError,
+  type ApplyConfig,
+  type ServiceInput,
+} from '../../src/index.js';
 import { deleteIgnoringNotFound } from '../support/crud.js';
 import { captureHttpError } from '../support/errors.js';
 import { TLS_FIXTURES } from '../support/fixtures/tls/index.js';
@@ -940,6 +945,93 @@ describe('Kong.apply live tests', () => {
       expect(third.changes).toEqual([{ type: 'routes', key: routeName, action: 'unchanged' }]);
       expect(writeCount()).toBe(0);
     } finally {
+      await kong.apply({}, { prune: true, tag });
+    }
+  });
+
+  it('cascades consumer credentials when pruning a managed consumer', async () => {
+    const kong = liveKong();
+    const tag = unique('apply-prune-cred');
+    const consumerUsername = unique('prune-cred-user');
+    let keyAuthId: string | undefined;
+
+    try {
+      const applied = await kong.apply({ consumers: [{ username: consumerUsername }] }, { tag });
+      expect(applied.summary).toEqual({ create: 1, update: 0, unchanged: 0, delete: 0 });
+
+      const consumer = await kong.consumers.get(consumerUsername);
+      const keyAuth = await kong.consumers
+        .keyAuth(consumer.id)
+        .create({ key: unique('prune-cred-key') });
+      keyAuthId = keyAuth.id;
+      expect(await kong.keyAuths.find(keyAuth.id)).toBeDefined();
+
+      const pruned = await kong.apply({}, { prune: true, tag });
+      expect(pruned.summary).toEqual({ create: 0, update: 0, unchanged: 0, delete: 1 });
+      expect(pruned.changes).toEqual([
+        { type: 'consumers', key: consumerUsername, action: 'delete' },
+      ]);
+
+      await expect(kong.consumers.find(consumer.id)).resolves.toBeUndefined();
+      await expect(kong.keyAuths.find(keyAuth.id)).resolves.toBeUndefined();
+    } finally {
+      if (keyAuthId) {
+        await deleteIgnoringNotFound(() => kong.keyAuths.delete(keyAuthId!));
+      }
+      await kong.apply({}, { prune: true, tag });
+    }
+  });
+
+  it('stops pruning with KongApplyError when an unmanaged route references a managed service', async () => {
+    const kong = liveKong();
+    const tag = unique('apply-prune-block');
+    const upstreamName = `${unique('prune-block-up')}.example.invalid`;
+    const serviceName = unique('prune-block-svc');
+    const unmanagedRouteName = unique('prune-block-rt');
+    let unmanagedRouteId: string | undefined;
+
+    try {
+      const applied = await kong.apply(
+        {
+          upstreams: [{ name: upstreamName }],
+          services: [{ name: serviceName, host: 'upstream', port: 8080 }],
+        },
+        { tag },
+      );
+      expect(applied.summary).toEqual({ create: 2, update: 0, unchanged: 0, delete: 0 });
+
+      const service = await kong.services.get(serviceName);
+      const unmanagedRoute = await kong.services.routes(service.id).create({
+        name: unmanagedRouteName,
+        paths: [`/${unique('prune-block-path')}`],
+        protocols: ['http', 'https'],
+      });
+      unmanagedRouteId = unmanagedRoute.id;
+
+      let caught: unknown;
+      try {
+        await kong.apply({}, { prune: true, tag });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(KongApplyError);
+      const applyError = caught as KongApplyError;
+      expect(applyError.failed).toEqual({
+        type: 'services',
+        key: serviceName,
+        action: 'delete',
+      });
+      expect(applyError.cause).toBeInstanceOf(KongHttpError);
+      expect((applyError.cause as KongHttpError).status).toBe(400);
+
+      // Prune stopped on the service failure, leaving both the service and later-ordered upstream intact.
+      expect(await kong.services.find(serviceName)).toBeDefined();
+      expect(await kong.upstreams.find(upstreamName)).toBeDefined();
+    } finally {
+      if (unmanagedRouteId) {
+        await deleteIgnoringNotFound(() => kong.routes.delete(unmanagedRouteId!));
+      }
       await kong.apply({}, { prune: true, tag });
     }
   });

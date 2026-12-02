@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import type { Collection, Consumer, ConsumerInput, Patch, Singleton } from '../../src/index.js';
-import { deleteIgnoringNotFound, exerciseSingleton } from './crud.js';
+import { cleanupCreatedIds, exerciseSingleton } from './crud.js';
 import { unique } from './live.js';
 
 /** Options for {@link exerciseCollectionWithTagReset}. */
@@ -55,6 +55,8 @@ export function exerciseCollectionWithTagReset<
     const initialTag = unique('crud-init-tag');
     const pageTag = unique('crud-page-tag');
     const createdIds = new Set<string>();
+    let primaryError: unknown;
+    let hasPrimaryError = false;
 
     try {
       // 1. Create with tag
@@ -80,21 +82,23 @@ export function exerciseCollectionWithTagReset<
       update.assertUpdated(updated, created);
 
       const afterUpdate = await collection.get(created.id);
+      expect(afterUpdate.id).toBe(created.id);
       update.assertUpdated(afterUpdate, created);
 
-      // 4. Replace / upsert (PUT) omitting `tags` — verify `tags` resets to null
+      // 4. Replace / upsert (PUT) omitting `tags` — verify same entity replaced and `tags` resets to null
       const upsertKey = upsert.getKey
         ? upsert.getKey(afterUpdate)
         : getKey
           ? getKey(afterUpdate)
           : afterUpdate.id;
       const upserted = await collection.upsert(upsertKey, upsert.makeInput(afterUpdate));
-      expect(typeof upserted.id).toBe('string');
       createdIds.add(upserted.id);
+      expect(upserted.id).toBe(afterUpdate.id);
       expect(upserted.tags).toBeNull();
       upsert.assertUpserted(upserted, afterUpdate);
 
       const afterUpsert = await collection.get(upserted.id);
+      expect(afterUpsert.id).toBe(afterUpdate.id);
       expect(afterUpsert.tags).toBeNull();
       upsert.assertUpserted(afterUpsert, afterUpdate);
 
@@ -143,11 +147,15 @@ export function exerciseCollectionWithTagReset<
         createdIds.delete(id);
       }
       await expect(collection.find(p1.id)).resolves.toBeUndefined();
-    } finally {
-      for (const id of [...createdIds].reverse()) {
-        await deleteIgnoringNotFound(() => collection.delete(id));
-      }
+    } catch (error) {
+      primaryError = error;
+      hasPrimaryError = true;
     }
+
+    await cleanupCreatedIds([...createdIds].reverse(), (id) => collection.delete(id), {
+      hasPrimaryError,
+      primaryError,
+    });
   };
 }
 

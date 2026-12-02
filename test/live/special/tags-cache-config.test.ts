@@ -121,4 +121,31 @@ describe('live special: tags, cache, and declarative config endpoints', () => {
       await dbless.config.load({ _format_version: '3.0' });
     }
   });
+
+  it('loads declarative config objects and YAML strings without checkHash on the DB-less instance', async () => {
+    const plainObjServiceName = unique('cfg-plain-obj-svc');
+    const plainYamlServiceName = unique('cfg-plain-yaml-svc');
+
+    try {
+      const loadedObj = await dbless.config.load({
+        _format_version: '3.0',
+        services: [{ name: plainObjServiceName, url: `${env.upstreamInternalUrl}/echo` }],
+      });
+      expect(loadedObj).toBeDefined();
+      expect(typeof loadedObj).toBe('object');
+
+      const afterObj = await dbless.services.list();
+      expect(afterObj.data.some((svc) => svc.name === plainObjServiceName)).toBe(true);
+
+      const yamlConfig = `_format_version: "3.0"\nservices:\n  - name: ${plainYamlServiceName}\n    url: ${env.upstreamInternalUrl}/echo\n`;
+      const loadedYaml = await dbless.config.load(yamlConfig);
+      expect(loadedYaml).toBeDefined();
+      expect(typeof loadedYaml).toBe('object');
+
+      const afterYaml = await dbless.services.list();
+      expect(afterYaml.data.some((svc) => svc.name === plainYamlServiceName)).toBe(true);
+    } finally {
+      await dbless.config.load({ _format_version: '3.0' });
+    }
+  });
 });

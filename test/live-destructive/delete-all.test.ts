@@ -7,7 +7,8 @@ describe('Kong.deleteAll destructive live test', () => {
 
   it('empties every first-class resource collection (including >100 consumers) and reports exact counts', async () => {
     // Ensure a clean starting baseline before seeding exact counts
-    await kong.deleteAll({ confirm: 'delete-everything' });
+    const baseline = await kong.deleteAll({ confirm: 'delete-everything' });
+    expect(baseline.skipped).toEqual([]);
 
     // Seed 105 consumers (spans multiple pages of Kong's default 100-item page size)
     const consumerIds: string[] = [];

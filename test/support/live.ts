@@ -52,8 +52,63 @@ export function getLiveEnv(): LiveEnv {
   };
 }
 
-export function liveRequestLogPath(target: LiveTarget = getLiveEnv().target): string {
-  return fileURLToPath(new URL(`../../coverage/live-requests-${target}.jsonl`, import.meta.url));
+export function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (lower === 'localhost' || lower === 'localhost.' || lower === '::1' || lower === '[::1]') {
+    return true;
+  }
+  const ipv4Match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+  if (ipv4Match) {
+    return ipv4Match.slice(1).every((octet) => Number(octet) <= 255);
+  }
+  // Node's WHATWG URL normalises IPv4-mapped IPv6 loopback addresses
+  // (for example `[::ffff:127.0.0.1]`) to `[::ffff:7fXX:XXXX]`.
+  if (/^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+export function assertSafeLiveAdminUrl(adminUrl: string, envVarName = 'KONG_ADMIN_URL'): void {
+  if (process.env.KONG_LIVE_ALLOW_REMOTE === '1') {
+    return;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(adminUrl);
+  } catch {
+    throw new Error(
+      `Refusing to run live tests: ${envVarName} is not a valid URL. Live tests create, modify, and delete gateway entities and only target loopback hosts unless KONG_LIVE_ALLOW_REMOTE=1 is set.`,
+    );
+  }
+  if (!isLoopbackHostname(parsed.hostname)) {
+    throw new Error(
+      `Refusing to run live tests against non-loopback ${envVarName} host "${parsed.hostname}". ` +
+        `Live tests create, modify, and delete gateway entities (and the destructive suite wipes every entity on the gateway). ` +
+        `Point ${envVarName} at a local throwaway test gateway (127.0.0.1, localhost, or [::1]), or set KONG_LIVE_ALLOW_REMOTE=1 to override.`,
+    );
+  }
+}
+
+export function getLivePortOffset(): number {
+  const raw = process.env.KONG_TEST_PORT_OFFSET ?? '0';
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`KONG_TEST_PORT_OFFSET must be a non-negative multiple of 200 (got '${raw}')`);
+  }
+  const offset = Number.parseInt(raw, 10);
+  if (offset % 200 !== 0) {
+    throw new Error(`KONG_TEST_PORT_OFFSET must be a non-negative multiple of 200 (got '${raw}')`);
+  }
+  return offset;
+}
+
+export function liveRequestLogPath(
+  target: LiveTarget = getLiveEnv().target,
+  offset: number = getLivePortOffset(),
+): string {
+  return fileURLToPath(
+    new URL(`../../coverage/live-requests-${target}-${offset}.jsonl`, import.meta.url),
+  );
 }
 
 function createLoggingFetch(
@@ -81,6 +136,7 @@ function createLoggingFetch(
 
 export function liveKong(options: Partial<Omit<KongOptions, 'adminUrl'>> = {}): Kong {
   const env = getLiveEnv();
+  assertSafeLiveAdminUrl(env.adminUrl, 'KONG_ADMIN_URL');
   const logPath = liveRequestLogPath(env.target);
   return new Kong({
     ...options,
@@ -91,6 +147,7 @@ export function liveKong(options: Partial<Omit<KongOptions, 'adminUrl'>> = {}): 
 
 export function liveDblessKong(options: Partial<Omit<KongOptions, 'adminUrl'>> = {}): Kong {
   const env = getLiveEnv();
+  assertSafeLiveAdminUrl(env.dblessAdminUrl, 'KONG_DBLESS_ADMIN_URL');
   const logPath = liveRequestLogPath(env.target);
   return new Kong({
     ...options,

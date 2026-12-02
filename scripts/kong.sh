@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 <up|down|status|env|logs> <oss-3.9|ee-3.14> [kong|dbless|pg|upstream]" >&2
+  echo "Usage: $0 <up|down|status|env|logs> <oss-3.9|ee-3.14> [kong|dbless|pg|upstream] [log args...]" >&2
   exit 1
 }
 
@@ -13,6 +13,10 @@ fi
 ACTION="$1"
 TARGET="$2"
 LOG_SERVICE="${3:-kong}"
+LOG_ARGS=()
+if [[ $# -ge 4 ]]; then
+  LOG_ARGS=("${@:4}")
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -29,8 +33,13 @@ else
 fi
 
 OFFSET="${KONG_TEST_PORT_OFFSET:-0}"
-if ! [[ "${OFFSET}" =~ ^[0-9]+$ ]]; then
-  echo "Error: KONG_TEST_PORT_OFFSET must be a non-negative integer (got '${OFFSET}')." >&2
+if ! [[ "${OFFSET}" =~ ^[0-9]+$ ]] || (( 10#${OFFSET} % 200 != 0 )); then
+  echo "Error: KONG_TEST_PORT_OFFSET must be a non-negative multiple of 200 (got '${OFFSET}')." >&2
+  exit 1
+fi
+OFFSET=$((10#${OFFSET}))
+if (( 18180 + OFFSET > 65535 )); then
+  echo "Error: KONG_TEST_PORT_OFFSET=${OFFSET} exceeds the valid TCP port range." >&2
   exit 1
 fi
 
@@ -81,7 +90,7 @@ KONG_ENV=(
 
 do_down() {
   for name in "${KONG_NAME}" "${DBLESS_NAME}" "${UPSTREAM_NAME}" "${PG_NAME}"; do
-    "${ENGINE}" rm -f "${name}" >/dev/null 2>&1 || true
+    "${ENGINE}" rm -f -v "${name}" >/dev/null 2>&1 || true
   done
   "${ENGINE}" network rm "${NETWORK}" >/dev/null 2>&1 || true
 }
@@ -89,6 +98,7 @@ do_down() {
 do_env() {
   cat <<EOF
 export KONG_TARGET="${TARGET}"
+export KONG_TEST_PORT_OFFSET="${OFFSET}"
 export KONG_ADMIN_URL="${ADMIN_URL}"
 export KONG_DBLESS_ADMIN_URL="${DBLESS_ADMIN_URL}"
 export KONG_PROXY_URL="${PROXY_URL}"
@@ -282,10 +292,10 @@ do_status() {
 
 do_logs() {
   case "${LOG_SERVICE}" in
-    kong) "${ENGINE}" logs "${KONG_NAME}" ;;
-    dbless) "${ENGINE}" logs "${DBLESS_NAME}" ;;
-    pg) "${ENGINE}" logs "${PG_NAME}" ;;
-    upstream) "${ENGINE}" logs "${UPSTREAM_NAME}" ;;
+    kong) "${ENGINE}" logs ${LOG_ARGS[@]+"${LOG_ARGS[@]}"} "${KONG_NAME}" ;;
+    dbless) "${ENGINE}" logs ${LOG_ARGS[@]+"${LOG_ARGS[@]}"} "${DBLESS_NAME}" ;;
+    pg) "${ENGINE}" logs ${LOG_ARGS[@]+"${LOG_ARGS[@]}"} "${PG_NAME}" ;;
+    upstream) "${ENGINE}" logs ${LOG_ARGS[@]+"${LOG_ARGS[@]}"} "${UPSTREAM_NAME}" ;;
     *)
       echo "Error: unknown log target '${LOG_SERVICE}'. Expected 'kong', 'dbless', 'pg', or 'upstream'." >&2
       exit 1

@@ -184,22 +184,23 @@ export function readExceptions(exceptionsPath) {
     method: String(item.method).toUpperCase(),
     template: String(item.template),
     status: Number(item.status),
-    reason: String(item.reason ?? ''),
+    reason: typeof item.reason === 'string' ? item.reason.trim() : '',
   }));
 }
 
 export function evaluateCoverage({ operations, requests, exceptions }) {
   const matchTemplate = buildTemplateMatcher(operations);
+  const supportedKeys = new Set(operations.map((op) => op.key));
   const statusesByOp = new Map();
   const unmatchedRequests = [];
 
   for (const req of requests) {
     const template = matchTemplate(req.method, req.path);
-    if (!template) {
+    const key = template ? operationKey(req.method, template) : null;
+    if (!key || !supportedKeys.has(key)) {
       unmatchedRequests.push(req);
       continue;
     }
-    const key = operationKey(req.method, template);
     let statuses = statusesByOp.get(key);
     if (!statuses) {
       statuses = new Set();
@@ -208,17 +209,21 @@ export function evaluateCoverage({ operations, requests, exceptions }) {
     statuses.add(req.status);
   }
 
-  const supportedKeys = new Set(operations.map((op) => op.key));
   const exceptionByKey = new Map();
   const unknownExceptions = [];
+  const exceptionsWithoutReason = [];
 
   for (const exc of exceptions) {
+    const reason = typeof exc.reason === 'string' ? exc.reason.trim() : '';
+    if (reason.length === 0) {
+      exceptionsWithoutReason.push(exc);
+    }
     const key = operationKey(exc.method, exc.template);
     if (!supportedKeys.has(key)) {
       unknownExceptions.push(exc);
       continue;
     }
-    exceptionByKey.set(key, exc);
+    exceptionByKey.set(key, { ...exc, reason });
   }
 
   const proven = [];
@@ -261,6 +266,7 @@ export function evaluateCoverage({ operations, requests, exceptions }) {
     unsatisfiedExceptions,
     staleExceptions,
     unknownExceptions,
+    exceptionsWithoutReason,
     missing,
     unmatchedRequests,
   };
@@ -274,9 +280,10 @@ function formatReport(target, mode, result) {
   );
   lines.push(`  Proven (2xx):     ${result.proven.length}`);
   lines.push(
-    `  Exceptions:       ${result.satisfiedExceptions.length} satisfied, ${result.unsatisfiedExceptions.length} unsatisfied, ${result.staleExceptions.length} stale (got 2xx), ${result.unknownExceptions.length} unknown`,
+    `  Exceptions:       ${result.satisfiedExceptions.length} satisfied, ${result.unsatisfiedExceptions.length} unsatisfied, ${result.staleExceptions.length} stale (got 2xx), ${result.unknownExceptions.length} unknown, ${result.exceptionsWithoutReason.length} without reason`,
   );
   lines.push(`  Missing:          ${result.missing.length}`);
+  lines.push(`  Unmatched reqs:   ${result.unmatchedRequests.length}`);
 
   if (result.proven.length > 0) {
     lines.push('');
@@ -321,6 +328,14 @@ function formatReport(target, mode, result) {
     }
   }
 
+  if (result.exceptionsWithoutReason.length > 0) {
+    lines.push('');
+    lines.push(`Exceptions without a reason (${result.exceptionsWithoutReason.length}):`);
+    for (const exc of result.exceptionsWithoutReason) {
+      lines.push(`  [no-reason] ${operationKey(exc.method, exc.template)}`);
+    }
+  }
+
   if (result.missing.length > 0) {
     lines.push('');
     lines.push(`Missing operations (${result.missing.length}):`);
@@ -330,7 +345,26 @@ function formatReport(target, mode, result) {
     }
   }
 
+  if (result.unmatchedRequests.length > 0) {
+    lines.push('');
+    lines.push(`Unmatched requests (${result.unmatchedRequests.length}):`);
+    for (const req of result.unmatchedRequests) {
+      lines.push(`  [unmatched] ${req.method} ${req.path} (${req.status})`);
+    }
+  }
+
   return lines.join('\n');
+}
+
+function parsePortOffset(raw = process.env.KONG_TEST_PORT_OFFSET ?? '0') {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`KONG_TEST_PORT_OFFSET must be a non-negative multiple of 200 (got '${raw}')`);
+  }
+  const offset = Number.parseInt(raw, 10);
+  if (offset % 200 !== 0) {
+    throw new Error(`KONG_TEST_PORT_OFFSET must be a non-negative multiple of 200 (got '${raw}')`);
+  }
+  return offset;
 }
 
 function parseArgs(argv) {
@@ -370,7 +404,7 @@ function parseArgs(argv) {
     target,
     logPath: logPath
       ? resolve(logPath)
-      : resolve(REPO_ROOT, `coverage/live-requests-${target}.jsonl`),
+      : resolve(REPO_ROOT, `coverage/live-requests-${target}-${parsePortOffset()}.jsonl`),
     exceptionsPath: exceptionsPath
       ? resolve(exceptionsPath)
       : resolve(REPO_ROOT, 'test/live/coverage-exceptions.json'),
@@ -414,9 +448,17 @@ function main() {
           unknownExceptions: result.unknownExceptions.map((x) =>
             operationKey(x.method, x.template),
           ),
+          exceptionsWithoutReason: result.exceptionsWithoutReason.map((x) =>
+            operationKey(x.method, x.template),
+          ),
           missing: result.missing.map((x) => ({
             operation: x.operation.key,
             statuses: x.statuses,
+          })),
+          unmatchedRequests: result.unmatchedRequests.map((r) => ({
+            method: r.method,
+            path: r.path,
+            status: r.status,
           })),
         },
         null,
@@ -431,7 +473,8 @@ function main() {
     result.missing.length > 0 ||
     result.unsatisfiedExceptions.length > 0 ||
     result.staleExceptions.length > 0 ||
-    result.unknownExceptions.length > 0;
+    result.unknownExceptions.length > 0 ||
+    result.exceptionsWithoutReason.length > 0;
 
   if (mode === 'strict' && hasFailures) {
     process.exit(1);

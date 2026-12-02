@@ -54,25 +54,30 @@ npm run test:live -- oss-3.9
 npm run test:live -- ee-3.14
 ```
 
-`npm run test:live` runs two Vitest projects sequentially:
+`npm run test:live` sets `KONG_LIVE_TESTS=1` and always runs two Vitest projects sequentially, `live` first and `live-destructive` second. Without `KONG_LIVE_TESTS=1`, `vitest.config.ts` omits both live projects so a plain `vitest run` executes only the offline `unit` and `contract` suites:
 
-1. **`live`** (`test/live/**`): non-destructive resource, special-endpoint, plugin, AI, and declarative `apply` tests (with strict coverage verification across all 308 operations when run without path filters).
-2. **`live-destructive`** (`test/live-destructive/**`): tests `kong.deleteAll({ confirm: 'delete-everything' })` and **wipes every entity on the test gateway**. `scripts/test-live.sh` always finishes `live` before starting `live-destructive` (even when paths from both directories are passed on the CLI). Never run `live-destructive` against a shared or production Kong instance.
+1. **`live`** (`test/live/**`): non-destructive resource, special-endpoint, plugin, AI, and declarative `apply` tests (with strict coverage verification across all 308 operations when run with no extra arguments).
+2. **`live-destructive`** (`test/live-destructive/**`): runs gateway-wide destructive tests (`kong.deleteAll({ confirm: 'delete-everything' })` and default-tag `apply(..., { prune: true })`) that **wipe entities across the test gateway**. `scripts/test-live.sh` always finishes `live` before starting `live-destructive`. Never run `live-destructive` against a shared or production Kong instance.
 
-You can pass specific test files after the target:
+You can pass specific test files or Vitest flags after the target; every argument after `<target>` is forwarded unchanged to both Vitest runs, with `--passWithNoTests` added whenever at least one extra argument is given so Vitest's own filters decide which tests run in each project:
 
 ```bash
+npm run test:live -- oss-3.9 --reporter=verbose
 npm run test:live -- oss-3.9 test/live/resources/services.test.ts
 npm run test:live -- oss-3.9 test/live-destructive/delete-all.test.ts
 ```
 
+The coverage gate runs in `strict` mode when no extra argument is given, and in `report` mode otherwise. Set `LIVE_COVERAGE=strict` (or `LIVE_COVERAGE=report`) to override the default; `scripts/test-live.sh` prints the active mode and, in `report` mode, how to force `strict`. When a live run fails, `scripts/test-live.sh` prints the tail of the Kong and DB-less Kong container logs before removing the containers.
+
 Useful environment variables:
 
 - `CONTAINER_ENGINE`: set to `podman` or `docker` (auto-detected if omitted: prefers `podman`, falls back to `docker`).
-- `KONG_TEST_PORT_OFFSET`: numeric offset added to all published `127.0.0.1` test ports (default `0`). Useful when running multiple suites in parallel.
+- `KONG_TEST_PORT_OFFSET`: non-negative multiple of `200` added to all published `127.0.0.1` test ports (default `0`). Requiring multiples of `200` keeps `oss-3.9` (`18000`–`18080`) and `ee-3.14` (`18100`–`18180`) port ranges disjoint across parallel runs. The offset is also included in the request-log file name (`coverage/live-requests-<target>-<offset>.jsonl`).
+- `LIVE_COVERAGE`: set to `strict` or `report` to override the automatic live API coverage mode.
+- `KONG_LIVE_ALLOW_REMOTE`: set to `1` to allow `liveKong()` and `liveDblessKong()` to target a non-loopback Admin URL. By default, non-loopback hosts are refused to prevent accidental mutation or deletion on a non-test gateway.
 - `KEEP=1`: keep containers running after `npm run test:live` exits for interactive debugging. Stop them afterwards with `scripts/kong.sh down <target>`.
 
-Containers and networks created by `scripts/kong.sh` are named with the `kac-<target>-<offset>` prefix; `scripts/kong.sh down <target>` removes only those resources.
+Containers and networks created by `scripts/kong.sh` are named with the `kac-<target>-<offset>` prefix; `scripts/kong.sh down <target>` removes only those resources (including anonymous volumes).
 
 ## Recording schemas and regenerating code
 
