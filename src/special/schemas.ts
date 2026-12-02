@@ -25,7 +25,11 @@ export class SchemasApi {
     this.transport = transport;
   }
 
-  /** Retrieves the schema of a Kong core entity (`GET /schemas/{name}`). */
+  /**
+   * Retrieves the schema of a Kong core entity (`GET /schemas/{name}`).
+   *
+   * @throws {@link KongError} If `name` is not a string, is empty, or is `.` or `..`.
+   */
   async entity(name: string, options?: CallOptions): Promise<KongSchema> {
     const encoded = segment(name);
     return this.transport.request<KongSchema>({
@@ -35,7 +39,11 @@ export class SchemasApi {
     });
   }
 
-  /** Validates a payload against a Kong core entity schema (`POST /schemas/{name}/validate`). */
+  /**
+   * Validates a payload against a Kong core entity schema (`POST /schemas/{name}/validate`).
+   *
+   * @throws {@link KongError} If `name` is not a string, is empty, or is `.` or `..`.
+   */
   async validateEntity(
     name: string,
     body: unknown,
@@ -50,7 +58,11 @@ export class SchemasApi {
     });
   }
 
-  /** Retrieves the schema of a Kong plugin (`GET /schemas/plugins/{name}`). */
+  /**
+   * Retrieves the schema of a Kong plugin (`GET /schemas/plugins/{name}`).
+   *
+   * @throws {@link KongError} If `name` is not a string, is empty, or is `.` or `..`.
+   */
   async plugin(name: string, options?: CallOptions): Promise<KongSchema> {
     const encoded = segment(name);
     return this.transport.request<KongSchema>({
@@ -70,7 +82,11 @@ export class SchemasApi {
     });
   }
 
-  /** Retrieves the schema of a Kong vault (`GET /schemas/vaults/{name}`). */
+  /**
+   * Retrieves the schema of a Kong vault (`GET /schemas/vaults/{name}`).
+   *
+   * @throws {@link KongError} If `name` is not a string, is empty, or is `.` or `..`.
+   */
   async vault(name: string, options?: CallOptions): Promise<KongSchema> {
     const encoded = segment(name);
     return this.transport.request<KongSchema>({

@@ -17,7 +17,7 @@ import { UpstreamsApi } from './upstreams.js';
 
 /** Client for the Kong Gateway Admin API. */
 export class Kong extends KongResources {
-  /** Extended `/plugins` resource adding enabled plugin listing and legacy schema lookup. */
+  /** Extended `/plugins` resource adding idempotent `enable()`, exact-scope `findOnScope()`, enabled plugin listing, and legacy schema lookup. */
   override readonly plugins: PluginsApi;
   /** Extended `/upstreams` resource adding health inspection, full target history, and manual health overrides. */
   override readonly upstreams: UpstreamsApi;
@@ -42,7 +42,21 @@ export class Kong extends KongResources {
   /** High-level AI Gateway helpers (`llmRoute`, `proxy`, prompt & transformer plugins). */
   readonly ai: AiApi;
 
-  /** Creates a new Kong Admin API client configured with the given options. */
+  /**
+   * Creates a new Kong Admin API client configured with the given options.
+   *
+   * @throws {@link KongError} If `options` is missing, `adminUrl` is empty, invalid, does not use `http:`/`https:`, or contains a username or password, or if `timeoutMs` is negative or non-finite.
+   * @example
+   * ```ts
+   * import { Kong } from 'kong-api-client';
+   *
+   * const kong = new Kong({
+   *   adminUrl: 'http://localhost:8001',
+   *   headers: () => ({ 'Kong-Admin-Token': process.env.KONG_ADMIN_TOKEN ?? '' }),
+   *   timeoutMs: 10_000,
+   * });
+   * ```
+   */
   constructor(options: KongOptions) {
     const transport = new Transport(options);
     super(transport);
@@ -63,12 +77,44 @@ export class Kong extends KongResources {
   /**
    * Sends a low-level HTTP request to the Kong Admin API.
    * Use this escape hatch for endpoints not covered by typed resource methods.
+   *
+   * @throws {@link KongConnectionError} If a network, DNS, or socket error occurs before receiving a response.
+   * @throws {@link KongTimeoutError} If the request exceeds `timeoutMs`.
+   * @throws {@link KongError} If Kong returns a malformed JSON response.
+   * @example
+   * ```ts
+   * const status = await kong.request<{ database: { reachable: boolean } }>({
+   *   method: 'GET',
+   *   path: '/status',
+   * });
+   * ```
    */
   request<T = unknown>(options: RequestOptions): Promise<T> {
     return this.transport.request<T>(options);
   }
 
-  /** Applies a declarative configuration to Kong idempotently in dependency order. */
+  /**
+   * Applies a declarative configuration to Kong idempotently in dependency order.
+   *
+   * @throws {@link KongApplyError} If any read, create, update, or delete step fails, or if `options.signal` is aborted. Nothing is rolled back; inspect `error.result` for completed changes and `error.cause` for the underlying error.
+   * @example
+   * ```ts
+   * const result = await kong.apply(
+   *   {
+   *     services: [{ name: 'billing', url: 'http://billing.internal:8080' }],
+   *     routes: [
+   *       {
+   *         name: 'billing-v1',
+   *         service: { name: 'billing' },
+   *         paths: ['/v1/billing'],
+   *         protocols: ['http', 'https'],
+   *       },
+   *     ],
+   *   },
+   *   { dryRun: true, prune: true, tag: 'managed-by:billing' },
+   * );
+   * ```
+   */
   apply<const P extends readonly string[] = string[]>(
     config: ApplyConfig<P>,
     options?: ApplyOptions,
@@ -77,8 +123,25 @@ export class Kong extends KongResources {
   }
 
   /**
-   * Deletes every entity across all first-class Kong resources in reverse
-   * dependency order. Requires `{ confirm: 'delete-everything' }`.
+   * Deletes **every entity** across all 20 first-class Kong resource collections
+   * regardless of tags, in reverse dependency order.
+   *
+   * **Warning:** Intended for **test setups and disposable environments only** —
+   * never run this against a shared or production gateway.
+   *
+   * Collections whose list endpoint returns `404` (plugin not loaded) are skipped
+   * and listed in `skipped`. Requires `{ confirm: 'delete-everything' }`.
+   *
+   * @throws {@link KongError} If `options.confirm` is not `'delete-everything'` or if deleting entities in a collection makes no progress.
+   * @throws {@link KongConnectionError} If a network, DNS, or socket error occurs.
+   * @throws {@link KongTimeoutError} If a request exceeds `timeoutMs`.
+   * @example
+   * ```ts
+   * const { deleted, skipped } = await kong.deleteAll({
+   *   confirm: 'delete-everything',
+   * });
+   * console.log(deleted.services, skipped);
+   * ```
    */
   deleteAll(options: DeleteAllOptions): Promise<DeleteAllResult> {
     return runDeleteAll(this, options);

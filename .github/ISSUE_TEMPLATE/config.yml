@@ -3,3 +3,6 @@ contact_links:
   - name: Documentation
     url: https://vitorecomp.github.io/kong-api-client/
     about: Browse guides, API reference, and plugin documentation.
+  - name: Security policy
+    url: https://github.com/vitorecomp/kong-api-client/security/policy
+    about: Report a security vulnerability privately instead of opening a public issue.

@@ -21,6 +21,7 @@ export class Collection<E, I> {
   /** Base path of this collection (for example `'/services'`). */
   readonly basePath: string;
 
+  /** Creates a {@link Collection} bound to `transport` at `basePath`. */
   constructor(transport: Transport, basePath: string) {
     this.transport = transport;
     this.basePath =
@@ -50,7 +51,11 @@ export class Collection<E, I> {
     return collectAll(this.iterate(params, options));
   }
 
-  /** Retrieves a single entity by its identifier or unique name. */
+  /**
+   * Retrieves a single entity by its identifier or unique name.
+   *
+   * @throws {@link KongError} If `key` is not a string, is empty, or is `.` or `..`.
+   */
   async get(key: string, options?: CallOptions): Promise<E> {
     const encoded = segment(key);
     return this.transport.request<E>({
@@ -60,7 +65,11 @@ export class Collection<E, I> {
     });
   }
 
-  /** Retrieves a single entity by key, returning `undefined` when Kong responds with 404. */
+  /**
+   * Retrieves a single entity by key, returning `undefined` when Kong responds with 404.
+   *
+   * @throws {@link KongError} If `key` is not a string, is empty, or is `.` or `..`.
+   */
   async find(key: string, options?: CallOptions): Promise<E | undefined> {
     try {
       return await this.get(key, options);
@@ -82,7 +91,11 @@ export class Collection<E, I> {
     });
   }
 
-  /** Partially updates an existing entity by key (`PATCH`). */
+  /**
+   * Partially updates an existing entity by key (`PATCH`).
+   *
+   * @throws {@link KongError} If `key` is not a string, is empty, or is `.` or `..`.
+   */
   async update(key: string, patch: Patch<I>, options?: CallOptions): Promise<E> {
     const encoded = segment(key);
     return this.transport.request<E>({
@@ -93,7 +106,11 @@ export class Collection<E, I> {
     });
   }
 
-  /** Creates or replaces an entity at the given key (`PUT`). */
+  /**
+   * Creates or replaces an entity at the given key (`PUT`).
+   *
+   * @throws {@link KongError} If `key` is not a string, is empty, or is `.` or `..`.
+   */
   async upsert(key: string, input: I, options?: CallOptions): Promise<E> {
     const encoded = segment(key);
     return this.transport.request<E>({
@@ -104,7 +121,11 @@ export class Collection<E, I> {
     });
   }
 
-  /** Deletes an entity by key (`DELETE`). */
+  /**
+   * Deletes an entity by key (`DELETE`).
+   *
+   * @throws {@link KongError} If `key` is not a string, is empty, or is `.` or `..`.
+   */
   async delete(key: string, options?: CallOptions): Promise<void> {
     const encoded = segment(key);
     await this.transport.request<unknown>({
@@ -125,6 +146,7 @@ export class Singleton<E, I> {
   /** Path of this singleton resource (for example `'/routes/r1/service'`). */
   readonly path: string;
 
+  /** Creates a {@link Singleton} bound to `transport` at `path`. */
   constructor(transport: Transport, path: string) {
     this.transport = transport;
     this.path = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;

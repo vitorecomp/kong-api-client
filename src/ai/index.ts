@@ -159,6 +159,9 @@ export class AiApi {
   /**
    * Creates or updates a service, a route, and an `ai-proxy` plugin together.
    * Safe to call repeatedly: calling again with the same `name` updates the three entities in place.
+   * Requests run sequentially without rollback, so if a later step fails, earlier entities stay in Kong.
+   *
+   * @throws {@link KongError} If `options.name` is not a valid path segment (non-string, empty, `.`, or `..`).
    */
   async llmRoute(options: LlmRouteOptions): Promise<LlmRouteResult> {
     const callOptions: CallOptions | undefined = options.signal

@@ -99,7 +99,11 @@ export class AcmeApi {
     });
   }
 
-  /** Retrieves metadata for one ACME certificate by host (`GET /acme/certificates/{host}`). */
+  /**
+   * Retrieves metadata for one ACME certificate by host (`GET /acme/certificates/{host}`).
+   *
+   * @throws {@link KongError} If `host` is not a string, is empty, or is `.` or `..`.
+   */
   async certificate(host: string, options?: CallOptions): Promise<AcmeCertificateResponse> {
     const encoded = segment(host);
     return this.transport.request<AcmeCertificateResponse>({

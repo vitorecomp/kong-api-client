@@ -6,7 +6,7 @@ Thank you for contributing to `kong-api-client`.
 
 Requirements:
 
-- **Node.js 22.12** or later
+- **Node.js 22.12** or later to run tests and builds (**Node.js 22.13** or later to run `npm run lint` with ESLint 10)
 - **Podman** or **Docker** (only needed for live tests and schema recording)
 
 Install dependencies:
@@ -27,12 +27,14 @@ npm run build
 `npm run check` runs:
 
 1. `npm run typecheck` — `tsc --noEmit` over `src/`, `test/`, and config files
-2. `npm run lint` — ESLint (type-checked rules; `any`, floating promises, and misused promises are errors)
+2. `npm run lint` — ESLint 10 (requires Node.js 22.13+; type-checked rules; `any`, floating promises, and misused promises are errors)
 3. `npm run format:check` — Prettier check (`npm run format` formats files)
 4. `npm run generate:check` — verifies committed generated files match `scripts/generate.mjs`
 5. `npm test` — Vitest `unit` and `contract` projects with coverage thresholds
 
-To verify the built npm tarball as an external consumer (packs the tarball, validates contents and manifest entrypoints, installs into an empty temporary project, and runs ESM + CommonJS runtime and `skipLibCheck=false` type-checks):
+`npm run build` removes any previous `dist/` directory first, compiles `src/` into ESM JavaScript and `.d.ts` declarations, and omits source maps from the build output.
+
+To verify the built npm tarball as an external consumer (packs the tarball, validates contents and manifest entrypoints, installs into an empty temporary project, and runs ESM + CommonJS runtime smoke tests and `skipLibCheck=false` type-checks across TypeScript 5.8, 6.0, and 7.0):
 
 ```bash
 npm run test:package
@@ -121,4 +123,4 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) with small, foc
 1. Update the version in `package.json`, `src/index.ts` (`VERSION`), and `CHANGELOG.md`.
 2. Run `npm run check`, `npm run build`, `npm run test:package`, `npm run docs`, `npm run docs:check`, and `npm run test:live` against both `oss-3.9` and `ee-3.14`.
 3. Commit the release preparation, push to `master`, create an annotated tag `v<version>` matching `package.json`, and publish a GitHub Release for that tag.
-4. `.github/workflows/publish.yml` verifies that the tag matches `package.json`, runs `npm run check` and `npm run build`, and publishes to npm with `--provenance --access public` (using the `next` dist-tag for pre-release versions such as `3.0.0-rc.1`).
+4. `.github/workflows/publish.yml` first runs the full CI workflow (`.github/workflows/ci.yml`, including all Node checks and both live Kong targets). Once CI passes, the `publish` job runs in the `npm` GitHub environment (where repository settings can require manual approval), verifies that the tag matches `package.json`, runs `npm run check`, `npm run build`, and `npm run test:package`, and publishes to npm with `--provenance --access public` (using the `next` dist-tag for pre-release versions such as `3.0.0-rc.1`).

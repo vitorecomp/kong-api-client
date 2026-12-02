@@ -6,6 +6,9 @@
 ![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/vitorecomp/kong-api-client/blob/master/LICENSE)
 
+> [!NOTE]
+> `kong-api-client` 3.0 is currently a **release candidate** (`3.0.0-rc.1`). Once published to npm, install it with `npm install kong-api-client@next`. Plain `npm install kong-api-client` still installs 2.x (see [Migration from 2.x](./docs/migration.md)).
+
 TypeScript SDK for the self-hosted Kong Gateway Admin API — schema-generated types across 125 Admin API endpoints (308 operations), all 45 license-free Kong plugins, AI Gateway helpers (`kong.ai`), and idempotent declarative state reconciliation (`kong.apply`), built on Node's native `fetch` with zero runtime dependencies.
 
 [Documentation Site](https://vitorecomp.github.io/kong-api-client/) · [Getting Started](./docs/getting-started.md) · [Declarative Apply](./docs/apply.md) · [AI Gateway](./docs/ai.md) · [Plugin Reference (45)](./docs/plugins/index.md) · [Endpoint Coverage](./docs/endpoints.md) · [Migration from 2.x](./docs/migration.md)
@@ -14,26 +17,22 @@ TypeScript SDK for the self-hosted Kong Gateway Admin API — schema-generated t
 
 - **Zero runtime dependencies:** built on Node's native `fetch` with configurable timeouts, `AbortSignal` cancellation, and both ESM and CommonJS `require()` support on Node 22.12+.
 - **Full self-hosted Admin API surface:** 20 top-level resource collections, nested collections and singletons, full cursor pagination (`list`, `iterate`, `all`), and operational namespaces (`node`, `schemas`, `tags`, `cache`, `config`, `debug`, `clustering`, `acme`, `proxyCache`, upstream health).
-- **45 typed plugins:** compile-time `ConfigOf<N>` narrowing, `PLUGINS` runtime metadata, and idempotent `kong.plugins.enable()` that adopts existing plugins on a scope instead of failing with `409 Conflict` — plus untyped `Record<string, unknown>` fallback for custom and third-party plugins.
+- **45 typed plugins:** compile-time `ConfigOf<N>` input narrowing (requiring `config` for the 16 plugins in `RequiredConfigPluginName`), `ReturnedConfigOf<N>` returned config shapes, `PLUGINS` runtime metadata (with per-target `protocolsByTarget`), and idempotent `kong.plugins.enable()` that adopts existing plugins on a scope instead of failing with `409 Conflict` — plus untyped `Record<string, unknown>` fallback for custom and third-party plugins.
 - **AI Gateway helpers:** single-call `kong.ai.llmRoute()` plus typed helpers for Kong's six open-source AI plugins (`ai-proxy`, `ai-prompt-guard`, `ai-prompt-decorator`, `ai-prompt-template`, `ai-request-transformer`, `ai-response-transformer`).
 - **Declarative reconciliation:** `kong.apply()` reconciles 10 resource types in dependency order with minimal `PATCH` diffs matching Kong's storage and merge rules, `dryRun` previews, tag-scoped `prune`, and `kong.deleteAll()` for disposable test setups.
-- **Kong-authoritative, secret-safe errors:** no client-side validation; Kong's own errors are surfaced via `KongHttpError` (`status`, `code`, `kongName`, per-field `fields`) without storing request headers or bodies.
+- **Kong-authoritative errors:** no client-side validation; Kong's own errors are surfaced via `KongHttpError` (`status`, `code`, `kongName`, per-field `fields`). Request headers and request bodies are never attached to errors, though errors do carry the request path and Kong's response (see [Error Handling](./docs/errors.md)).
 
 ## Install & Requirements
 
 - **Node.js 22.12** or later
 
-```bash
-npm install kong-api-client
-```
-
-For `3.0.0-rc.*` pre-releases, install from the `next` dist-tag:
+Install the 3.0 release candidate from the `next` dist-tag (available once published):
 
 ```bash
 npm install kong-api-client@next
 ```
 
-Upgrading from 2.x? See the [Migration from 2.x guide](./docs/migration.md).
+Plain `npm install kong-api-client` still installs 2.x. Upgrading from 2.x? See the [Migration from 2.x guide](./docs/migration.md).
 
 The package ships as ESM (`import { Kong } from 'kong-api-client'`) and has no top-level `await`, so CommonJS `require()` also works on Node 22.12+:
 
@@ -71,9 +70,8 @@ const consumer = await kong.consumers.upsert('alice', {
   custom_id: 'user-42',
 });
 
-const credential = await kong.consumers.keyAuth(consumer.id).create({
-  key: 'alice-secret-key',
-});
+// Omit `key` to let Kong generate a unique API key
+const credential = await kong.consumers.keyAuth(consumer.id).create({});
 
 // Idempotent enable: `config` is narrowed to RateLimitingConfig
 const rateLimit = await kong.plugins.enable('rate-limiting', {
@@ -291,15 +289,28 @@ All 45 license-free plugins bundled with Kong 3.9 and Kong Gateway 3.14 ship wit
 
 Custom, third-party, and Enterprise-only plugins work through the exact same `kong.plugins` and `kong.apply()` methods with `config` typed as `Record<string, unknown>`.
 
-## Supported Kong Versions & Good to Know
+## Supported Versions
 
-| Target                        | Image tested                  | Support status                                                                                     |
-| ----------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------- |
-| **Kong 3.9** (OSS)            | `kong:3.9.5`                  | Full live test coverage (308 operations, 45 plugins, AI, `apply`)                                  |
-| **Kong Gateway 3.14**         | `kong/kong-gateway:3.14.0.18` | Full live test coverage **without a license**                                                      |
-| Enterprise-licensed / Konnect | —                             | Out of scope (workspaces, RBAC, consumer groups, licensed plugins); reachable via `kong.request()` |
+### Node.js
 
-**Good to know:**
+- Declared minimum: **Node.js 22.12** (`engines.node: ">=22.12"`).
+- Tested in CI on **Node.js 22.12.0** (unit/contract tests, build, and packed-tarball verification; linting with ESLint 10 requires Node.js 22.13+) and on **Node.js 22, 24, and 26** (full check suite; tarball verification, documentation build, and live tests run on Node.js 24).
+
+### Kong Gateway
+
+| Target                        | Image tested                  | Live test coverage                                                                                     |
+| ----------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Kong 3.9** (OSS)            | `kong:3.9.5`                  | 305 operations answered 2xx and 3 documented exceptions; 45 plugins, AI, `apply`                       |
+| **Kong Gateway 3.14**         | `kong/kong-gateway:3.14.0.18` | 305 operations answered 2xx and 3 documented exceptions **without a license**; 45 plugins, AI, `apply` |
+| Enterprise-licensed / Konnect | —                             | Out of scope (workspaces, RBAC, consumer groups, licensed plugins); reachable via `kong.request()`     |
+
+Other Kong Gateway versions may work, but they are not tested in this repository. For Kong's own release and support timelines, see [Kong's version support policy](https://developer.konghq.com/gateway/version-support-policy/).
+
+### TypeScript
+
+- Shipped `.d.ts` declarations are checked against ESM and CommonJS consumer projects (`skipLibCheck: false`) with **TypeScript 5.8, 6.0, and 7.0** (`5.8.3`, `6.0.3`, and `7.0.2`).
+
+### Good to know
 
 - **Pass route `protocols` explicitly:** Kong 3.9 defaults routes to `['http', 'https']`, whereas Kong Gateway 3.14 defaults to `['https']`. Specify `protocols` whenever routes should serve plain HTTP proxy traffic on both targets.
 - **`update()` (`PATCH`) vs. `upsert()` (`PUT`):** `update()` merges nested records field by field and replaces arrays and maps whole; `upsert()` replaces the entire entity and resets omitted fields to Kong's defaults. On `keys` and `keySets`, Kong rejects `PUT` by `name` with `500`, so `upsert()` requires a UUID `id` (and `PUT` on upstream `targets` never creates a missing target).
@@ -311,18 +322,18 @@ Custom, third-party, and Enterprise-only plugins work through the exact same `ko
 
 Full hosted API reference and guides: [https://vitorecomp.github.io/kong-api-client/](https://vitorecomp.github.io/kong-api-client/)
 
-| Guide                                            | Covers                                                                                                             |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| [Getting Started](./docs/getting-started.md)     | Installation, client options, first service/route/consumer/plugin, cancellation, and `kong.request()`              |
-| [Resources](./docs/resources.md)                 | All 20 top-level collections, nested collections, singletons, `Patch<T>` merge rules, pagination, and tags         |
-| [Plugins](./docs/plugins.md)                     | `kong.plugins.enable()`, scopes, adoption, `findOnScope()`, `PLUGINS` metadata, and proxy propagation notes        |
-| [Admin Endpoints](./docs/admin-endpoints.md)     | `node`, `schemas`, `tags`, `cache`, DB-less `config`, `debug`, `clustering`, `acme`, `proxyCache`, upstreams       |
-| [Declarative Apply](./docs/apply.md)             | `kong.apply()` order, diff rules, `dryRun`, `prune`, `KongApplyError`, inline vs. variable types, `deleteAll()`    |
-| [AI Gateway](./docs/ai.md)                       | `kong.ai.llmRoute()`, dummy service URL, header/param auth, `upstreamUrl`, and all six AI plugin helpers           |
-| [Endpoint Coverage](./docs/endpoints.md)         | Complete generated matrix of all 141 recorded endpoints (125 served across 308 operations, 16 excluded)            |
-| [Error Handling](./docs/errors.md)               | Error hierarchy (`KongHttpError`, `KongTimeoutError`, `KongConnectionError`, `KongApplyError`) & credential safety |
-| [Migration from 2.x](./docs/migration.md)        | Breaking changes, call-by-call upgrade table, before/after examples, and 2.x defects fixed in 3.0                  |
-| [Plugin Reference (45)](./docs/plugins/index.md) | Generated configuration field tables, defaults, scopes, protocols, and examples for all 45 plugins                 |
+| Guide                                            | Covers                                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| [Getting Started](./docs/getting-started.md)     | Installation, client options, first service/route/consumer/plugin, cancellation, and `kong.request()`                     |
+| [Resources](./docs/resources.md)                 | All 20 top-level collections, nested collections, singletons, `Patch<T>` merge rules, pagination, and tags                |
+| [Plugins](./docs/plugins.md)                     | `kong.plugins.enable()`, scopes, adoption, `findOnScope()`, `PLUGINS` metadata, and proxy propagation notes               |
+| [Admin Endpoints](./docs/admin-endpoints.md)     | `node`, `schemas`, `tags`, `cache`, DB-less `config`, `debug`, `clustering`, `acme`, `proxyCache`, upstreams              |
+| [Declarative Apply](./docs/apply.md)             | `kong.apply()` order, diff rules, `dryRun`, `prune`, `KongApplyError`, inline vs. variable types, `deleteAll()`           |
+| [AI Gateway](./docs/ai.md)                       | `kong.ai.llmRoute()`, dummy service URL, header/param auth, `upstreamUrl`, and all six AI plugin helpers                  |
+| [Endpoint Coverage](./docs/endpoints.md)         | Complete generated matrix of all 141 recorded endpoints (125 served across 308 operations, 16 excluded)                   |
+| [Error Handling](./docs/errors.md)               | Error hierarchy (`KongHttpError`, `KongTimeoutError`, `KongConnectionError`, `KongApplyError`) & sensitive data in errors |
+| [Migration from 2.x](./docs/migration.md)        | Breaking changes, call-by-call upgrade table, before/after examples, and 2.x defects fixed in 3.0                         |
+| [Plugin Reference (45)](./docs/plugins/index.md) | Generated configuration field tables, defaults, constraints, scopes, protocols, and examples for all 45 plugins           |
 
 ### Development & Contributing
 
@@ -335,7 +346,7 @@ npm run test:package
 npm run test:live -- oss-3.9
 ```
 
-See the [Contributing Guide](https://github.com/vitorecomp/kong-api-client/blob/master/CONTRIBUTING.md) for container engine setup, schema recording, and release steps, and the [Changelog](https://github.com/vitorecomp/kong-api-client/blob/master/CHANGELOG.md) for release notes.
+See the [Contributing Guide](https://github.com/vitorecomp/kong-api-client/blob/master/CONTRIBUTING.md) for container engine setup, schema recording, and release steps, the [Changelog](https://github.com/vitorecomp/kong-api-client/blob/master/CHANGELOG.md) for release notes, the [Security Policy](https://github.com/vitorecomp/kong-api-client/blob/master/SECURITY.md) for vulnerability reporting, and the [Code of Conduct](https://github.com/vitorecomp/kong-api-client/blob/master/CODE_OF_CONDUCT.md).
 
 ### License
 

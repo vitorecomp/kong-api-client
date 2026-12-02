@@ -6574,7 +6574,7 @@ export interface PluginInfo {
   readonly targets: readonly string[];
   /** Scopes at which the plugin can be attached. */
   readonly scopes: readonly PluginScopeName[];
-  /** Protocols supported by the plugin across all of its recorded targets. */
+  /** Protocols the plugin supports on every one of its recorded targets. */
   readonly protocols: readonly string[];
   /** Protocols supported by the plugin on each recorded target. */
   readonly protocolsByTarget: Readonly<Record<string, readonly string[]>>;

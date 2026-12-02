@@ -132,6 +132,8 @@ export class PluginsApi extends PluginsResource {
    *
    * Lists the narrowest nested collection (route, else service, else consumer) or
    * `/plugins` across all pages for a global plugin.
+   *
+   * @throws {@link KongError} If a non-null scope ID is not a string, is empty, or is `.` or `..`.
    */
   async findOnScope(
     name: string,
@@ -172,9 +174,30 @@ export class PluginsApi extends PluginsResource {
 
   /**
    * Creates the plugin, or updates it when it already exists (`PUT /plugins/{instanceName}`).
-   * If a plugin with the same name and scope already exists without that instance name,
-   * adopts and replaces it via `PUT /plugins/{id}`. Safe to call repeatedly.
-   * Plugins whose configuration has required fields without defaults require `options.config`.
+   * When `options.instanceName` is omitted, derives a collision-free one-to-one
+   * `instance_name` from `name` and `options.on` by encoding ASCII characters
+   * outside `[A-Za-z0-9_-]` per part as `~XX` uppercase hex and joining parts
+   * with `.`. If a plugin with the same name and scope already exists without
+   * that instance name, adopts and replaces it via `PUT /plugins/{id}`. Safe to
+   * call repeatedly.
+   *
+   * Plugins in {@link RequiredConfigPluginName} (whose Kong schema has required
+   * fields without defaults) require `options.config`.
+   *
+   * @throws {@link KongError} If the instance name sent in the path is empty, `.` or `..`.
+   * @throws {@link KongConnectionError} If a network, DNS, or socket error occurs.
+   * @throws {@link KongTimeoutError} If a request exceeds `timeoutMs`.
+   * @example
+   * ```ts
+   * const rateLimit = await kong.plugins.enable('rate-limiting', {
+   *   on: { route: 'public-api' },
+   *   config: {
+   *     minute: 120,
+   *     policy: 'local',
+   *   },
+   * });
+   * console.log(rateLimit.id, rateLimit.config.minute);
+   * ```
    */
   async enable<const N extends string>(
     name: N,
@@ -249,7 +272,11 @@ export class PluginsApi extends PluginsResource {
     return response.enabled_plugins;
   }
 
-  /** Retrieves a plugin's config schema via the legacy endpoint (`GET /plugins/schema/{name}`). */
+  /**
+   * Retrieves a plugin's config schema via the legacy endpoint (`GET /plugins/schema/{name}`).
+   *
+   * @throws {@link KongError} If `name` is not a string, is empty, or is `.` or `..`.
+   */
   async schema(name: string, options?: CallOptions): Promise<KongSchema> {
     const encoded = segment(name);
     return this.transport.request<KongSchema>({

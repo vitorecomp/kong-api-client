@@ -5,6 +5,9 @@ group: Guides
 
 # Getting Started
 
+> [!NOTE]
+> `kong-api-client` 3.0 is currently a **release candidate** (`3.0.0-rc.1`). Once published to npm, install it from the `next` dist-tag (`npm install kong-api-client@next`). Plain `npm install kong-api-client` still installs 2.x, which has a different API (see [Migration from 2.x](./migration.md)).
+
 `kong-api-client` is a TypeScript client for the Admin API of a self-hosted Kong Gateway. It uses Node's built-in `fetch` and has zero runtime dependencies.
 
 ## Requirements
@@ -14,9 +17,13 @@ group: Guides
 
 ## Install
 
+Install the 3.0 release candidate from the `next` dist-tag (available once published):
+
 ```bash
-npm install kong-api-client
+npm install kong-api-client@next
 ```
+
+Plain `npm install kong-api-client` still installs 2.x. Upgrading from 2.x? See [Migration from 2.x](./migration.md).
 
 ## Creating a client
 
@@ -32,9 +39,10 @@ const kong = new Kong({
 
 ### Options
 
-- `adminUrl` (required, `string | URL`): Base URL of the Kong Admin API. Trailing slashes are trimmed and any path prefix (for example `https://gateway.example.com/kong-admin`) is preserved on every request. Passing an empty or invalid URL throws `KongError`.
+- `adminUrl` (required, `string | URL`): Base URL of the Kong Admin API. Must use `http:` or `https:` and must not include a username or password (pass credentials via `headers` instead). Trailing slashes are trimmed and any path prefix (for example `https://gateway.example.com/kong-admin`) is preserved on every request. Invalid, non-HTTP(S), or credentialed URLs throw `KongError` at construction without echoing the URL in the error message.
 - `headers` (optional): Static headers object or a synchronous/asynchronous function called once per request. Useful for Admin API authentication headers or rotating tokens.
 - `timeoutMs` (optional, default `30000`): Per-request timeout in milliseconds. Set to `0` to disable timeouts.
+- `followRedirects` (optional, default `false`): By default requests use `redirect: 'manual'`, so HTTP `3xx` responses throw `KongHttpError` instead of forwarding headers to another origin. Set `followRedirects: true` to restore `redirect: 'follow'`.
 - `fetch` (optional, default `globalThis.fetch`): Custom `fetch` implementation for custom TLS agents, proxies, or tests.
 
 ```ts
@@ -80,13 +88,12 @@ const consumer = await kong.consumers.upsert('alice', {
   custom_id: 'user-42',
 });
 
-const credential = await kong.consumers.keyAuth(consumer.id).create({
-  key: 'example-api-key',
-});
+// Omit `key` to let Kong generate a unique API key
+const credential = await kong.consumers.keyAuth(consumer.id).create({});
 
-// Attach a typed plugin to the route: `config` is checked against RateLimitingConfig
-const plugin = await kong.routes.plugins(route.id).create({
-  name: 'rate-limiting',
+// Attach a typed plugin to the route (`enable` is idempotent and `config` is checked as RateLimitingConfig)
+const plugin = await kong.plugins.enable('rate-limiting', {
+  on: { route: route.id },
   config: {
     minute: 120,
     policy: 'local',
@@ -116,22 +123,36 @@ if (existing) {
   const patched = await kong.services.update(existing.id, { retries: 5 });
   console.log(patched.retries, patched.host);
 
+  // Delete routes before their service: Kong rejects deleting a service while
+  // routes still reference it. Collect the list first rather than deleting
+  // while paging through a collection. Deleting a route also removes plugins attached to it.
+  const routes = await kong.services.routes(existing.id).all();
+  for (const route of routes) {
+    await kong.routes.delete(route.id);
+  }
+
   // `delete` sends DELETE and resolves to void
   await kong.services.delete(existing.id);
+}
+
+// Deleting a consumer also deletes its credentials (such as key-auth keys)
+const consumer = await kong.consumers.find('alice');
+if (consumer) {
+  await kong.consumers.delete(consumer.id);
 }
 ```
 
 ## Cancelling requests
 
-Every resource method accepts `{ signal?: AbortSignal }` as its last argument:
+Every resource and operational method accepts `{ signal?: AbortSignal }` as its last argument, and `kong.apply()` and `kong.deleteAll()` accept `signal` in their options object as well:
 
 ```ts
 import { Kong } from 'kong-api-client';
 
 const kong = new Kong({ adminUrl: 'http://localhost:8001' });
-const controller = new AbortController();
 
-const services = await kong.services.all({ size: 50 }, { signal: controller.signal });
+// Cancel the listing if it does not finish within 5 seconds
+const services = await kong.services.all({ size: 50 }, { signal: AbortSignal.timeout(5_000) });
 console.log(services.length);
 ```
 

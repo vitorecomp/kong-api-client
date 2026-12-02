@@ -101,7 +101,7 @@ console.log(
 
 ## Tags (`kong.tags`)
 
-`kong.tags` lists tag associations across all entity types. Kong's `/tags` endpoints are read-only (`POST /tags` is rejected with `400`):
+`kong.tags` lists tag associations across all entity types. Kong's `/tags` endpoints are read-only (`POST /tags` is rejected with `400`). Both methods return one `Page<TagEntry>` and can be paged with the exported `paginate()` and `collectAll()` helpers (see [Resources](./resources.md)):
 
 ```ts
 import { Kong } from 'kong-api-client';
@@ -134,7 +134,10 @@ console.log(entry);
 
 **Gateway requirement:** DB-less mode (`KONG_DATABASE=off`). Calling `GET /config` or `POST /config` on a database-backed Kong node fails with `400` (`only available when Kong is configured to not use a database`).
 
-`kong.config.load()` accepts either a declarative configuration object or a YAML/JSON string, and supports `{ checkHash: true }` (Kong responds with `304` when the hash is unchanged) and `{ flattenErrors: true }`:
+`kong.config.load()` accepts either a declarative configuration object or a YAML/JSON string and returns `Promise<LoadedConfig | undefined>`. It supports `{ checkHash: true }` and `{ flattenErrors: true }`:
+
+- When `checkHash: true` is passed and Kong answers `304 Not Modified` (the configuration hash is unchanged), `load()` resolves to `undefined` instead of throwing.
+- Kong only compares configuration hashes when the payload arrives as a string, so when `checkHash: true` is passed with an object, `load()` sends `{ config: JSON.stringify(object) }` automatically.
 
 ```ts
 import { Kong } from 'kong-api-client';
@@ -144,13 +147,19 @@ const dbless = new Kong({ adminUrl: 'http://localhost:8001' });
 const exported = await dbless.config.get(); // GET /config
 console.log(exported.config);
 
-await dbless.config.load(
+const loaded = await dbless.config.load(
   {
     _format_version: '3.0',
     services: [{ name: 'api', url: 'http://api.internal:8080' }],
   },
-  { flattenErrors: true },
+  { checkHash: true, flattenErrors: true },
 );
+
+if (loaded === undefined) {
+  console.log('Configuration unchanged (304 Not Modified)');
+} else {
+  console.log('Loaded entities:', Object.keys(loaded));
+}
 ```
 
 ## Dynamic log levels (`kong.debug`)
@@ -171,7 +180,7 @@ console.log(current.message);
 
 ## Hybrid-mode clustering (`kong.clustering`)
 
-**Gateway requirement:** Hybrid-mode Control Plane (`KONG_ROLE=control_plane`). On a standalone database or DB-less node, Kong answers both endpoints with `400` (`only available when Kong is configured to run as Control Plane`).
+**Gateway requirement:** Hybrid-mode Control Plane (`KONG_ROLE=control_plane`). On a standalone database or DB-less node, Kong answers both endpoints with `400` (`only available when Kong is configured to run as Control Plane`). `dataPlanes()` returns one `Page<ClusteringDataPlane>` and can be paged with `paginate()` / `collectAll()`.
 
 ```ts
 import { Kong } from 'kong-api-client';
@@ -243,7 +252,7 @@ console.log(entry.status, scoped.ttl);
 In addition to standard CRUD (`Collection`) and `kong.upstreams.targets(upstream)`, `kong.upstreams` provides:
 
 - `health(upstream, options?)` (`GET /upstreams/{upstream}/health`): per-target runtime health, or aggregate balancer health when `{ balancerHealth: true }` is passed.
-- `allTargets(upstream, params?)` (`GET /upstreams/{upstream}/targets/all`): lists active and historical target entries for an upstream.
+- `allTargets(upstream, params?)` (`GET /upstreams/{upstream}/targets/all`): lists one page of active and historical target entries for an upstream (use `paginate()` / `collectAll()` to traverse all pages).
 - `setTargetHealth(upstream, target, health, address?)` (`PUT /upstreams/{upstream}/targets/{target}[/{address}]/{healthy|unhealthy}`): manually overrides target health (all addresses or one resolved `ip:port` address, preserving literal colons as Kong requires).
 
 **Gateway requirement:** Runtime health states (`HEALTHY` / `UNHEALTHY`) and manual overrides require an active balancer — a service whose `host` matches the upstream's `name`, with active or passive healthchecks configured on the upstream (otherwise Kong reports `HEALTHCHECKS_OFF`).

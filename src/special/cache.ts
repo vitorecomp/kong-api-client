@@ -19,7 +19,11 @@ export class CacheApi {
     });
   }
 
-  /** Retrieves a cached entry by key (`GET /cache/{key}`). */
+  /**
+   * Retrieves a cached entry by key (`GET /cache/{key}`).
+   *
+   * @throws {@link KongError} If `key` is not a string, is empty, or is `.` or `..`.
+   */
   async get(key: string, options?: CallOptions): Promise<unknown> {
     const encoded = colonSegment(key);
     return this.transport.request<unknown>({
@@ -29,7 +33,11 @@ export class CacheApi {
     });
   }
 
-  /** Invalidates a single cached entry by key (`DELETE /cache/{key}`). */
+  /**
+   * Invalidates a single cached entry by key (`DELETE /cache/{key}`).
+   *
+   * @throws {@link KongError} If `key` is not a string, is empty, or is `.` or `..`.
+   */
   async delete(key: string, options?: CallOptions): Promise<void> {
     const encoded = colonSegment(key);
     await this.transport.request<unknown>({

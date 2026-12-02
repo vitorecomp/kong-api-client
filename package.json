@@ -1,7 +1,7 @@
 {
   "name": "kong-api-client",
   "version": "3.0.0-rc.1",
-  "description": "TypeScript client for the Kong Gateway Admin API",
+  "description": "TypeScript SDK for the self-hosted Kong Gateway Admin API with typed plugins, AI Gateway helpers, and declarative apply",
   "type": "module",
   "exports": {
     ".": {
@@ -46,7 +46,7 @@
   "author": {
     "name": "Vitor Vieira",
     "email": "vitor.ecomp@gmail.com",
-    "url": "http://nobuffer.dev"
+    "url": "https://nobuffer.dev"
   },
   "license": "MIT",
   "repository": {
@@ -56,13 +56,17 @@
   "bugs": {
     "url": "https://github.com/vitorecomp/kong-api-client/issues"
   },
-  "homepage": "https://github.com/vitorecomp/kong-api-client#readme",
+  "homepage": "https://vitorecomp.github.io/kong-api-client/",
   "keywords": [
-    "Kong",
-    "Api",
-    "Admin",
-    "Interface",
-    "Gateway"
+    "kong",
+    "kong-gateway",
+    "kong-admin-api",
+    "api-gateway",
+    "ai-gateway",
+    "admin-api",
+    "declarative",
+    "sdk",
+    "typescript"
   ],
   "dependencies": {},
   "devDependencies": {

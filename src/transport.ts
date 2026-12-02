@@ -50,7 +50,8 @@ export interface CallOptions {
 
 /**
  * Encodes one path segment.
- * Throws {@link KongError} for a non-string, an empty string, or the dot segments `.` and `..`.
+ *
+ * @throws {@link KongError} If `value` is not a string, is empty, or is `.` or `..`.
  */
 export function segment(value: string): string {
   if (typeof value !== 'string') {
@@ -169,6 +170,11 @@ export class Transport {
   private readonly followRedirects: boolean;
   private readonly fetchImpl?: typeof globalThis.fetch;
 
+  /**
+   * Creates a {@link Transport} configured with the given client options.
+   *
+   * @throws {@link KongError} If `options` is missing, `adminUrl` is empty, invalid, does not use `http:`/`https:`, or contains a username or password, or if `timeoutMs` is negative or non-finite.
+   */
   constructor(options: KongOptions) {
     if (!options) {
       throw new KongError('KongOptions is required');
@@ -185,7 +191,13 @@ export class Transport {
     this.fetchImpl = options.fetch;
   }
 
-  /** Sends a single HTTP request to the Kong Admin API and returns the parsed response. */
+  /**
+   * Sends a single HTTP request to the Kong Admin API and returns the parsed response.
+   *
+   * @throws {@link KongConnectionError} If a network, DNS, or socket error occurs before receiving an HTTP response.
+   * @throws {@link KongTimeoutError} If the request exceeds `timeoutMs`.
+   * @throws {@link KongError} If Kong returns a malformed JSON response.
+   */
   async request<T = unknown>(options: RequestOptions): Promise<T> {
     if (options.signal?.aborted) {
       throw options.signal.reason;

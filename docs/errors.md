@@ -5,21 +5,32 @@ group: Guides
 
 # Error Handling
 
-Every error raised by `kong-api-client` extends `KongError` (except caller-initiated aborts, which rethrow the `AbortSignal`'s abort reason unchanged).
+Every error raised by `kong-api-client` extends `KongError`, except caller-initiated aborts, which rethrow `signal.reason` unchanged — with one exception: aborting `kong.apply()` via `options.signal` throws `KongApplyError` with `signal.reason` as `error.cause` and all completed changes in `error.result`.
 
 ## Error hierarchy
 
-| Class                 | When it is thrown                                                                                                                                                                                                | Extra properties                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `KongError`           | Base class. Also thrown for invalid client configuration (missing/invalid `adminUrl`, invalid `timeoutMs`), missing `deleteAll()` confirmation, empty path segments in `segment()`, or malformed JSON responses. | Standard `Error` (`message`, `cause`)                            |
-| `KongHttpError`       | Kong returned a non-2xx HTTP status code.                                                                                                                                                                        | `status`, `method`, `path`, `code`, `kongName`, `fields`, `body` |
-| `KongConnectionError` | Network, DNS, or socket failure before receiving an HTTP response.                                                                                                                                               | `cause` (underlying fetch error)                                 |
-| `KongTimeoutError`    | Request exceeded the configured `timeoutMs`.                                                                                                                                                                     | `timeoutMs`                                                      |
-| `KongApplyError`      | A step of `kong.apply()` failed (nothing is rolled back; see [Declarative Apply](./apply.md)).                                                                                                                   | `failed` (`{ type, key, action }`), `result`, `cause`            |
+| Class                 | When it is thrown                                                                                                                                                                                                                                                                                                        | Extra properties                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `KongError`           | Base class. Also thrown for invalid client configuration (missing, empty, non-HTTP(S), credentialed, or invalid `adminUrl`; invalid `timeoutMs`), missing `deleteAll()` confirmation, non-progressing `deleteAll()`, invalid path segments in `segment()` (non-string, `''`, `.`, or `..`), or malformed JSON responses. | Standard `Error` (`message`, `cause`)                                                                   |
+| `KongHttpError`       | Kong returned a non-2xx HTTP status code (including `3xx` redirects when `followRedirects` is `false`, the default).                                                                                                                                                                                                     | `status`, `method`, `path`, `code`, `kongName`, `fields`, `body`                                        |
+| `KongConnectionError` | Network, DNS, or socket failure before receiving an HTTP response.                                                                                                                                                                                                                                                       | `cause` (underlying fetch error)                                                                        |
+| `KongTimeoutError`    | Request exceeded the configured `timeoutMs`.                                                                                                                                                                                                                                                                             | `timeoutMs`                                                                                             |
+| `KongApplyError`      | A step of `kong.apply()` failed or was aborted via `options.signal` (nothing is rolled back; see [Declarative Apply](./apply.md)).                                                                                                                                                                                       | `failed` (`{ type, key, action }` with `'read' \| 'create' \| 'update' \| 'delete'`), `result`, `cause` |
 
-### Credential safety
+### Sensitive data in errors
 
-Error instances never store request headers or request bodies, so Admin API tokens, passwords, and plugin secrets will not leak if you log a caught error.
+`kong-api-client` never attaches request headers (such as `Kong-Admin-Token` or `Authorization`) or request bodies to error instances, and requests default to `redirect: 'manual'` so authentication headers are not forwarded on HTTP `3xx` redirects (set `followRedirects: true` in `KongOptions` to opt in).
+
+However, a caught error can still contain sensitive values in two places:
+
+- **Kong's response (`message`, `fields`, `body`):** Kong can echo values from the request in its error response — for example, a `409` conflict when creating a duplicate API key includes the key value (`UNIQUE violation detected on '{key="..."}'`).
+- **The request path (`path`, `message`):** looking up, updating, or deleting a credential by its secret (for example `kong.keyAuths.get(apiKey)` or `kong.oauth2Tokens.get(accessToken)`) puts that secret in `error.path` and `error.message`.
+
+To avoid logging secrets:
+
+- Address credentials by their UUID `id` rather than by secret value (`key`, `access_token`, etc.) whenever possible.
+- Do not log `error.message`, `error.body`, `error.fields`, or `error.path` verbatim for calls that handle credentials or secrets; log structured non-sensitive fields (`error.status`, `error.code`, `error.kongName`, `error.method`) or redact sensitive paths and response messages first.
+- `new Kong({ adminUrl })` rejects URLs containing a username or password at construction time with a `KongError` that does not echo the URL; pass Admin API credentials via the `headers` option instead.
 
 ### No client-side validation and no automatic retries
 
@@ -106,4 +117,4 @@ try {
 }
 ```
 
-When a request is aborted via your `AbortSignal`, the transport rethrows `signal.reason` unchanged instead of wrapping it in `KongTimeoutError` or `KongConnectionError`.
+When a request is aborted via your `AbortSignal`, the transport rethrows `signal.reason` unchanged instead of wrapping it in `KongTimeoutError` or `KongConnectionError`. The one exception is `kong.apply()`, which wraps an abort in `KongApplyError` (with `signal.reason` as `error.cause` and the completed changes in `error.result`) so callers retain the partial apply result.

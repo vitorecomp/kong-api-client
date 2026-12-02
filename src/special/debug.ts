@@ -35,7 +35,11 @@ export class DebugApi {
     });
   }
 
-  /** Sets the runtime log level of this Kong node (`PUT /debug/node/log-level/{level}`). */
+  /**
+   * Sets the runtime log level of this Kong node (`PUT /debug/node/log-level/{level}`).
+   *
+   * @throws {@link KongError} If `level` is not a string, is empty, or is `.` or `..`.
+   */
   async setLogLevel(level: LogLevel, options?: SetLogLevelOptions): Promise<LogLevelResponse> {
     const encoded = segment(level);
     return this.transport.request<LogLevelResponse>({
@@ -46,7 +50,11 @@ export class DebugApi {
     });
   }
 
-  /** Broadcasts a runtime log level change across the cluster (`PUT /debug/cluster/log-level/{level}`). */
+  /**
+   * Broadcasts a runtime log level change across the cluster (`PUT /debug/cluster/log-level/{level}`).
+   *
+   * @throws {@link KongError} If `level` is not a string, is empty, or is `.` or `..`.
+   */
   async setClusterLogLevel(
     level: LogLevel,
     options?: SetLogLevelOptions,

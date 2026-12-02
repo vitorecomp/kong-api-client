@@ -108,17 +108,29 @@ export interface UpstreamHealthOptions extends CallOptions {
 
 /** Extended `/upstreams` resource adding health inspection, full target history, and manual health overrides. */
 export class UpstreamsApi extends UpstreamsResource {
-  /** Retrieves aggregate balancer health (`GET /upstreams/{upstream}/health?balancer_health=1`). */
+  /**
+   * Retrieves aggregate balancer health (`GET /upstreams/{upstream}/health?balancer_health=1`).
+   *
+   * @throws {@link KongError} If `upstream` is not a string, is empty, or is `.` or `..`.
+   */
   health(
     upstream: string,
     options: UpstreamHealthOptions & { balancerHealth: true },
   ): Promise<UpstreamBalancerHealthResponse>;
-  /** Retrieves per-target health status for an upstream (`GET /upstreams/{upstream}/health`). */
+  /**
+   * Retrieves per-target health status for an upstream (`GET /upstreams/{upstream}/health`).
+   *
+   * @throws {@link KongError} If `upstream` is not a string, is empty, or is `.` or `..`.
+   */
   health(
     upstream: string,
     options?: UpstreamHealthOptions & { balancerHealth?: false },
   ): Promise<UpstreamTargetsHealthResponse>;
-  /** Retrieves health status for an upstream (`GET /upstreams/{upstream}/health`). */
+  /**
+   * Retrieves health status for an upstream (`GET /upstreams/{upstream}/health`).
+   *
+   * @throws {@link KongError} If `upstream` is not a string, is empty, or is `.` or `..`.
+   */
   health(upstream: string, options?: UpstreamHealthOptions): Promise<UpstreamHealthResponse>;
   async health(upstream: string, options?: UpstreamHealthOptions): Promise<UpstreamHealthResponse> {
     const encodedUpstream = segment(upstream);
@@ -143,7 +155,11 @@ export class UpstreamsApi extends UpstreamsResource {
     });
   }
 
-  /** Lists all targets (including history entries) for an upstream (`GET /upstreams/{upstream}/targets/all`). */
+  /**
+   * Lists all targets (including history entries) for an upstream (`GET /upstreams/{upstream}/targets/all`).
+   *
+   * @throws {@link KongError} If `upstream` is not a string, is empty, or is `.` or `..`.
+   */
   async allTargets(
     upstream: string,
     params?: ListParams,
@@ -158,14 +174,22 @@ export class UpstreamsApi extends UpstreamsResource {
     });
   }
 
-  /** Marks all addresses of a target as healthy or unhealthy (`PUT /upstreams/{upstream}/targets/{target}/{healthy|unhealthy}`). */
+  /**
+   * Marks all addresses of a target as healthy or unhealthy (`PUT /upstreams/{upstream}/targets/{target}/{healthy|unhealthy}`).
+   *
+   * @throws {@link KongError} If `upstream` or `target` is not a string, is empty, or is `.` or `..`.
+   */
   setTargetHealth(
     upstream: string,
     target: string,
     health: TargetHealthState,
     options?: CallOptions,
   ): Promise<void>;
-  /** Marks a specific resolved address of a target as healthy or unhealthy (`PUT /upstreams/{upstream}/targets/{target}/{address}/{healthy|unhealthy}`). */
+  /**
+   * Marks a specific resolved address of a target as healthy or unhealthy (`PUT /upstreams/{upstream}/targets/{target}/{address}/{healthy|unhealthy}`).
+   *
+   * @throws {@link KongError} If `upstream`, `target`, or `address` is not a string, is empty, or is `.` or `..`.
+   */
   setTargetHealth(
     upstream: string,
     target: string,

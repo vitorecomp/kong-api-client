@@ -40,7 +40,9 @@ export class ConfigApi {
   /**
    * Replaces the active declarative configuration (`POST /config`). DB-less mode only.
    * Accepts either a YAML/JSON configuration string or a declarative config object.
-   * Resolves to `undefined` when Kong responds with `304 Not Modified` (unchanged under `checkHash: true`).
+   * When `options.checkHash` is `true`, object payloads are serialized as `{ config: JSON.stringify(config) }`
+   * so Kong compares hashes on both Kong 3.9 and Kong Gateway 3.14, and a `304 Not Modified`
+   * response resolves to `undefined`.
    */
   async load(
     config: string | Record<string, unknown>,

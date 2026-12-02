@@ -41,8 +41,20 @@
   "validation": {
     "notExported": true,
     "invalidLink": true,
-    "notDocumented": false
+    "notDocumented": true
   },
+  "requiredToBeDocumented": [
+    "Enum",
+    "EnumMember",
+    "Variable",
+    "Function",
+    "Class",
+    "Interface",
+    "Constructor",
+    "Method",
+    "Accessor",
+    "TypeAlias"
+  ],
   "cleanOutputDir": true,
   "githubPages": true,
   "excludePrivate": true,

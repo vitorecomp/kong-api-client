@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         Please redact any Kong Admin API tokens, passwords, or private keys before submitting.
-        For security vulnerabilities, report them privately via GitHub Security Advisories instead of opening a public issue.
+        For security vulnerabilities, follow the [security policy](https://github.com/vitorecomp/kong-api-client/security/policy) instead of opening a public issue.
 
   - type: textarea
     id: summary

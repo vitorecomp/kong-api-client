@@ -35,32 +35,84 @@ const DEFAULT_MANAGED_TAG = 'managed-by:kong-api-client';
 /** Declarative configuration accepted by {@link Kong.apply}. */
 export interface ApplyConfig<P extends readonly string[] = string[]> {
   /** TLS certificates keyed by UUID `id`. */
-  certificates?: Array<CertificateInput & { id: string }>;
+  certificates?: Array<
+    CertificateInput & {
+      /** Caller-supplied certificate UUID used to match the entity. */
+      id: string;
+    }
+  >;
   /** CA certificates keyed by UUID `id`. */
-  ca_certificates?: Array<CaCertificateInput & { id: string }>;
+  ca_certificates?: Array<
+    CaCertificateInput & {
+      /** Caller-supplied CA certificate UUID used to match the entity. */
+      id: string;
+    }
+  >;
   /** SNI hostnames keyed by `name`. */
-  snis?: Array<SniInput & { name: string }>;
+  snis?: Array<
+    SniInput & {
+      /** Unique SNI hostname used to match the entity. */
+      name: string;
+    }
+  >;
   /** Vaults keyed by `prefix`. */
-  vaults?: Array<VaultInput & { prefix: string }>;
+  vaults?: Array<
+    VaultInput & {
+      /** Unique vault prefix used to match the entity. */
+      prefix: string;
+    }
+  >;
   /** Upstreams keyed by `name`. */
-  upstreams?: Array<UpstreamInput & { name: string }>;
+  upstreams?: Array<
+    UpstreamInput & {
+      /** Unique upstream name used to match the entity. */
+      name: string;
+    }
+  >;
   /** Upstream targets keyed by `<upstream>/<target>`. */
-  targets?: Array<Omit<TargetInput, 'upstream'> & { upstream: string; target: string }>;
+  targets?: Array<
+    Omit<TargetInput, 'upstream'> & {
+      /** Name or ID of the parent upstream. */
+      upstream: string;
+      /** Target address (`host[:port]`), normalized when matching and diffing. */
+      target: string;
+    }
+  >;
   /** Services keyed by `name`. */
-  services?: Array<ServiceInput & { name: string }>;
+  services?: Array<
+    ServiceInput & {
+      /** Unique service name used to match the entity. */
+      name: string;
+    }
+  >;
   /** Routes keyed by `name`. */
-  routes?: Array<RouteInput & { name: string }>;
+  routes?: Array<
+    RouteInput & {
+      /** Unique route name used to match the entity. */
+      name: string;
+    }
+  >;
   /** Consumers keyed by `username`. */
-  consumers?: Array<ConsumerInput & { username: string }>;
-  /** Plugins keyed by `instance_name`, with `config` typed from each plugin `name`. */
-  plugins?: { [I in keyof P]: PluginInput<P[I]> & { instance_name: string } };
+  consumers?: Array<
+    ConsumerInput & {
+      /** Unique consumer username used to match the entity. */
+      username: string;
+    }
+  >;
+  /** Plugins keyed by `instance_name`, with `config` typed (and required for {@link RequiredConfigPluginName}) from each plugin `name`. */
+  plugins?: {
+    [I in keyof P]: PluginInput<P[I]> & {
+      /** Unique plugin instance name used to match the entity. */
+      instance_name: string;
+    };
+  };
 }
 
 /** Options controlling {@link Kong.apply}. */
 export interface ApplyOptions extends CallOptions {
-  /** When `true`, read and compare only without sending any write requests. */
+  /** When `true`, read and compare only without sending any write requests. Planned `prune` deletes match the real run. */
   dryRun?: boolean;
-  /** When `true`, delete managed entities carrying `tag` that are absent from the config. */
+  /** When `true`, delete managed entities carrying `tag` that are absent from the config (Kong cascades dependent entities). */
   prune?: boolean;
   /** Managed tag attached to every created or updated entity. Default `'managed-by:kong-api-client'`. */
   tag?: string;

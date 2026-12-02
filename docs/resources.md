@@ -50,7 +50,7 @@ Every top-level and nested collection extends `Collection<E, I>`, where `E` is t
 | `iterate(params?, options?)`   | `GET <base>` (repeated) | Async generator yielding every entity across all pages.        |
 | `all(params?, options?)`       | `GET <base>` (repeated) | Collects every entity across all pages into an array.          |
 
-Keys passed to `get`, `find`, `update`, `upsert`, `delete`, and nested accessors are URL-encoded automatically with `segment()` — reserved and non-ASCII characters (spaces, `/`, `?`, `#`, `%`, `+`, `&`, `:`, and UTF-8 letters such as `café`) are percent-encoded by the library and decoded by Kong on resource paths. Passing an empty string throws `KongError`.
+Keys passed to `get`, `find`, `update`, `upsert`, `delete`, and nested accessors are URL-encoded automatically with `segment()` — reserved and non-ASCII characters (spaces, `/`, `?`, `#`, `%`, `+`, `&`, `:`, and UTF-8 letters such as `café`) are percent-encoded by the library and decoded by Kong on resource paths. Passing a non-string, an empty string, or the dot segments `.` or `..` throws `KongError` before any request is sent.
 
 ### `update` (`PATCH`) vs. `upsert` (`PUT`)
 
@@ -224,9 +224,30 @@ console.log(allProdAndPayments.length, eitherTeam.length);
 
 Not every Kong entity supports `tags` (for example `oauth2_tokens`, `sessions`, and `acme_storage` do not have a `tags` field).
 
+### Paging single-page endpoints (`paginate` and `collectAll`)
+
+Operational endpoints that return a single `Page<T>` — such as `kong.tags.list()`, `kong.tags.entities()`, `kong.clustering.dataPlanes()`, and `kong.upstreams.allTargets()` — can be walked across all pages using the exported `paginate()` and `collectAll()` helpers:
+
+```ts
+import { Kong, collectAll, paginate } from 'kong-api-client';
+
+const kong = new Kong({ adminUrl: 'http://localhost:8001' });
+
+// Stream every tag entry across all pages
+for await (const entry of paginate((params) => kong.tags.list(params), { size: 100 })) {
+  console.log(entry.tag, entry.entity_name, entry.entity_id);
+}
+
+// Collect every target history entry for an upstream into an array
+const allTargets = await collectAll(
+  paginate((params) => kong.upstreams.allTargets('backend-pool', params)),
+);
+console.log(allTargets.length);
+```
+
 ## Typed plugin collections
 
-`kong.plugins`, `kong.services.plugins(service)`, `kong.routes.plugins(route)`, and `kong.consumers.plugins(consumer)` are instances of `PluginCollection`. The `name` field selects the TypeScript type of `config`:
+`kong.plugins`, `kong.services.plugins(service)`, `kong.routes.plugins(route)`, and `kong.consumers.plugins(consumer)` are instances of `PluginCollection`. The `name` field selects the input type of `config` (`ConfigOf<N>`, required in `create()` and `upsert()` for the 16 plugins in `RequiredConfigPluginName` and optional for others, custom plugin names, and `update()`) as well as the returned `plugin.config` shape (`ReturnedConfigOf<N>`):
 
 ```ts
 import { Kong } from 'kong-api-client';

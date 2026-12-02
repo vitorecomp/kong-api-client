@@ -2,6 +2,11 @@ kong-api-client
 Copyright Vitor Vieira
 
 The schema recordings under schemas/kong-3.9/ and the field descriptions in
-src/generated/ are derived from Kong Gateway, Copyright Kong Inc., licensed
-under the Apache License, Version 2.0 (see LICENSES/Apache-2.0.txt). They were
-converted to JSON and TypeScript by the scripts in scripts/.
+src/generated/ and docs/plugins/ are derived from Kong Gateway, Copyright Kong
+Inc., licensed under the Apache License, Version 2.0 (see
+LICENSES/Apache-2.0.txt). They were converted to JSON, TypeScript, and Markdown
+by the scripts in scripts/.
+
+The schema recordings under schemas/kong-gateway-3.14/ are structure only
+(field names, types, required flags, defaults, and allowed values, without
+descriptions).

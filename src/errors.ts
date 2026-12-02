@@ -3,6 +3,7 @@ import type { HttpMethod } from './transport.js';
 
 /** Base error class for all errors thrown by `kong-api-client`. */
 export class KongError extends Error {
+  /** Creates a new {@link KongError}. */
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'KongError';
@@ -48,6 +49,7 @@ export class KongHttpError extends KongError {
   /** Parsed response body (JSON value or raw text), when non-empty. */
   readonly body?: unknown;
 
+  /** Creates a {@link KongHttpError} from a non-2xx HTTP response. */
   constructor(options: KongHttpErrorOptions) {
     const detail = options.kongMessage || options.statusText;
     const message = detail
@@ -75,6 +77,7 @@ export class KongHttpError extends KongError {
 
 /** Error thrown when a request fails before receiving an HTTP response (for example a network or DNS error). */
 export class KongConnectionError extends KongError {
+  /** Creates a {@link KongConnectionError} for a transport-level failure. */
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'KongConnectionError';
@@ -86,6 +89,7 @@ export class KongTimeoutError extends KongError {
   /** Timeout duration in milliseconds that was exceeded. */
   readonly timeoutMs: number;
 
+  /** Creates a {@link KongTimeoutError} for a request that exceeded `timeoutMs`. */
   constructor(timeoutMs: number, method?: HttpMethod, path?: string, options?: ErrorOptions) {
     const target = method && path ? ` (${method} ${path})` : '';
     super(`Request timed out after ${timeoutMs}ms${target}`, options);
@@ -108,6 +112,7 @@ export class KongApplyError extends KongError {
   /** Changes completed before the failure. */
   readonly result: ApplyResult;
 
+  /** Creates a {@link KongApplyError} capturing the failed step, partial result, and cause. */
   constructor(
     failed: {
       type: keyof ApplyConfig;

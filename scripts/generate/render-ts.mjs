@@ -224,7 +224,7 @@ export function generatePluginsSource(pluginRecords, entityContext) {
       '/** Human-readable plugin title. */\nreadonly title: string;\n' +
       '/** Recorded Kong targets that include this plugin. */\nreadonly targets: readonly string[];\n' +
       '/** Scopes at which the plugin can be attached. */\nreadonly scopes: readonly PluginScopeName[];\n' +
-      '/** Protocols supported by the plugin across all of its recorded targets. */\nreadonly protocols: readonly string[];\n' +
+      '/** Protocols the plugin supports on every one of its recorded targets. */\nreadonly protocols: readonly string[];\n' +
       '/** Protocols supported by the plugin on each recorded target. */\nreadonly protocolsByTarget: Readonly<Record<string, readonly string[]>>;\n' +
       '}\n',
   );

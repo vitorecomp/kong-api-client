@@ -51,7 +51,11 @@ export class TagsApi {
     });
   }
 
-  /** Lists one page of entities associated with a specific tag (`GET /tags/{tag}`). */
+  /**
+   * Lists one page of entities associated with a specific tag (`GET /tags/{tag}`).
+   *
+   * @throws {@link KongError} If `tag` is not a string, is empty, or is `.` or `..`.
+   */
   async entities(
     tag: string,
     params?: TagListParams,

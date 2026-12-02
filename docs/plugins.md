@@ -11,8 +11,8 @@ Kong plugins add authentication, traffic control, logging, transformations, secu
 
 Every open-source plugin bundled with Kong 3.9 (all 45 are also present on Kong Gateway 3.14) has:
 
-- **Typed configuration (`ConfigOf<N>`):** passing a known plugin name literal to `enable()`, `create()`, `upsert()`, or `update()` narrows both the accepted `config` object and the returned `plugin.config` — catching unknown fields, missing required properties, and invalid enum values at compile time.
-- **A generated reference page:** each plugin has a page under [All Plugins](./plugins/index.md) listing its supported scopes, protocols, targets, a working example, and every configuration field.
+- **Typed input and returned configurations (`ConfigOf<N>` and `ReturnedConfigOf<N>`):** passing a known plugin name literal to `enable()`, `create()`, `upsert()`, or `update()` narrows the accepted `config` to `ConfigOf<N>` (the plugin's `XxxConfig` input interface, or `Patch<PluginInput<N>>` in `update()`) — catching unknown fields, missing required properties, and invalid enum values at compile time. For the 16 plugins whose schema has a required field without a default (`RequiredConfigPluginName`), `config` is required in `create()`, `upsert()`, `enable()`, and `ApplyConfig.plugins`; it stays optional for the other plugins, for custom plugin names, and in `update()`. Returned plugins type `plugin.config` as `ReturnedConfigOf<N>` (Kong's returned shape: fields Kong always sends are present, nullable fields are `| null`, and single-target fields remain optional).
+- **A generated reference page:** each plugin has a page under [All Plugins](./plugins/index.md) listing its supported scopes, protocols (including target-specific additions), targets, Kong 3.9 cross-field validation rules (**Constraints**), a working example, and every configuration field. Those same Kong 3.9 constraints also appear in the JSDoc comments of the generated config and entity input interfaces.
 - **Live test coverage:** all 45 plugins are validated and round-tripped (`create`, `get`, `update`, `delete`, `find`) against both Kong 3.9 and Kong Gateway 3.14, and representative plugins are verified end-to-end through the proxy.
 
 Any other plugin — custom Lua/Go/Python plugins, third-party plugins, or Enterprise-only plugins outside the 45 — works through the exact same methods; its `config` type simply falls back to `Record<string, unknown>`:
@@ -71,15 +71,15 @@ console.log(plugin.id, plugin.instance_name);
 
 ### Options
 
-| Option         | Type                                    | Description                                                                                  |
-| -------------- | --------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `on`           | `PluginScope`                           | Scope (`{ service?, route?, consumer? }`) to attach the plugin to. Omit for a global plugin. |
-| `config`       | `ConfigOf<N>`                           | Plugin configuration, typed from `name` when known or `Record<string, unknown>` otherwise.   |
-| `instanceName` | `string`                                | Explicit Kong `instance_name`. Defaults to a name derived from `name` and `on`.              |
-| `enabled`      | `boolean`                               | Whether the plugin is active.                                                                |
-| `protocols`    | `NonNullable<PluginInput['protocols']>` | Protocols on which the plugin runs (for example `['http', 'https']`).                        |
-| `tags`         | `string[]`                              | Tags attached to the plugin entity.                                                          |
-| `signal`       | `AbortSignal`                           | Optional abort signal for the underlying HTTP requests.                                      |
+| Option         | Type                                    | Description                                                                                                                                                                                                                                                 |
+| -------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on`           | `PluginScope`                           | Scope (`{ service?, route?, consumer? }`) to attach the plugin to. Omit for a global plugin.                                                                                                                                                                |
+| `config`       | `ConfigOf<N>`                           | Plugin configuration, typed from `name` when known or `Record<string, unknown>` otherwise. Required for plugins in `RequiredConfigPluginName` (the 16 plugins with a required config field lacking a default); optional for other plugins and custom names. |
+| `instanceName` | `string`                                | Explicit Kong `instance_name`. Defaults to a name derived from `name` and `on`.                                                                                                                                                                             |
+| `enabled`      | `boolean`                               | Whether the plugin is active.                                                                                                                                                                                                                               |
+| `protocols`    | `NonNullable<PluginInput['protocols']>` | Protocols on which the plugin runs (for example `['http', 'https']`).                                                                                                                                                                                       |
+| `tags`         | `string[]`                              | Tags attached to the plugin entity.                                                                                                                                                                                                                         |
+| `signal`       | `AbortSignal`                           | Optional abort signal for the underlying HTTP requests.                                                                                                                                                                                                     |
 
 ### Idempotency and `PUT` semantics
 
@@ -89,13 +89,15 @@ Because `enable()` uses `PUT`, fields omitted from `config` or top-level options
 
 ### Default `instance_name` and scoping by name or ID
 
-When `instanceName` is omitted, `enable()` derives a deterministic `instance_name` by joining `name` and any scopes present in `on` with `.`, in the order `service`, `route`, `consumer`:
+When `instanceName` is omitted, `enable()` derives a deterministic, one-to-one `instance_name` from `[name, 'service', <service>, 'route', <route>, 'consumer', <consumer>]` (including only the scopes present in `on`). Each part is encoded individually — every ASCII character outside `[A-Za-z0-9_-]` becomes `~` followed by its two-digit uppercase hex code (`.` → `~2E`, `~` → `~7E`, space → `~20`, `@` → `~40`, `+` → `~2B`), while non-ASCII UTF-8 characters are kept — and the encoded parts are joined with `.`:
 
 | Scope in `on`                              | Derived `instance_name`                       |
 | ------------------------------------------ | --------------------------------------------- |
 | omitted (global)                           | `correlation-id`                              |
 | `{ route: 'public-api' }`                  | `correlation-id.route.public-api`             |
 | `{ service: 'orders', consumer: 'alice' }` | `rate-limiting.service.orders.consumer.alice` |
+| `{ consumer: 'john doe' }`                 | `rate-limiting.consumer.john~20doe`           |
+| `{ service: 'billing-pool.internal' }`     | `cors.service.billing-pool~2Einternal`        |
 
 Each field in `on` accepts either an entity's **UUID** or its secondary lookup key (`service` name, `route` name, `consumer` username). The library detects UUIDs automatically and sends `{ id }` for UUIDs or `{ name }` / `{ username }` otherwise:
 
@@ -144,7 +146,7 @@ Kong validates `instance_name` with its `utf8_name` rule on both Kong 3.9 and Ko
 - **Accepted:** ASCII alphanumerics (`A–Z`, `a–z`, `0–9`), `.`, `-`, `_`, `~`, and non-ASCII UTF-8 characters (such as `café`).
 - **Rejected:** all other ASCII characters (spaces and punctuation such as `@`, `:`, `+`, `/`). Kong answers `400` (`invalid unique instance_name` on `PUT /plugins/{key}`, `schema violation` on `POST /schemas/plugins/validate`).
 
-Because Kong allows characters like `+` and `@` in consumer usernames, `enable()` automatically replaces disallowed ASCII characters with `-` when deriving a default `instance_name` (so a consumer named `ops+alerts@example.com` produces `rate-limiting.consumer.ops-alerts-example.com`). Explicit `instanceName` values are sent unchanged so Kong validates them directly.
+Because Kong allows characters like spaces, `+`, and `@` in consumer usernames and `.` in service names, `enable()` encodes every ASCII character outside `[A-Za-z0-9_-]` inside each part as `~XX` uppercase hex (keeping non-ASCII UTF-8 characters) before joining parts with `.`. Because `.` (`~2E`) and `~` (`~7E`) are encoded inside parts, the mapping is one-to-one: two different scopes never collide (for example consumer `john doe` produces `rate-limiting.consumer.john~20doe`, distinct from `john-doe` → `rate-limiting.consumer.john-doe`, and service `billing-pool.internal` produces `cors.service.billing-pool~2Einternal`). Explicit `instanceName` values are used as given so Kong validates them directly.
 
 ## Finding, nesting, and partially updating plugins
 
@@ -233,7 +235,12 @@ console.log(patched.config.http_endpoint, patched.config.timeout);
 
 ## Runtime plugin metadata (`PLUGINS`)
 
-`PLUGINS` is a generated constant keyed by every first-class `PluginName` with each plugin's `category`, `title`, `targets`, `scopes`, and `protocols`. Use it to check scope restrictions or target availability before sending requests:
+`PLUGINS` is a generated constant keyed by every first-class `PluginName` with each plugin's `category`, `title`, `targets`, `scopes`, `protocols`, and `protocolsByTarget`:
+
+- `protocols` lists the protocols accepted by **every** recorded target of the plugin (safe to pass on both Kong 3.9 and Kong Gateway 3.14).
+- `protocolsByTarget` maps each recorded target name (`'kong-3.9'`, `'kong-gateway-3.14'`) to the exact list of protocols accepted on that target.
+
+Use `PLUGINS` to check scope restrictions, target availability, or target-specific protocols before sending requests:
 
 ```ts
 import { PLUGINS } from 'kong-api-client';
@@ -242,6 +249,10 @@ import { PLUGINS } from 'kong-api-client';
 const keyAuthAllowsConsumer = PLUGINS['key-auth'].scopes.includes('consumer'); // false
 const rateLimitAllowsConsumer = PLUGINS['rate-limiting'].scopes.includes('consumer'); // true
 const acmeScopes = PLUGINS.acme.scopes; // ['global']
+
+// Check protocols accepted by all targets vs. one specific target
+const aclCommonProtocols = PLUGINS.acl.protocols; // ['grpc', 'grpcs', 'http', 'https']
+const acl314Protocols = PLUGINS.acl.protocolsByTarget['kong-gateway-3.14']; // includes 'ws', 'wss'
 
 // Check which Kong targets ship a plugin
 const aiProxyTargets = PLUGINS['ai-proxy'].targets; // ['kong-3.9', 'kong-gateway-3.14']
@@ -255,6 +266,8 @@ console.log({
   keyAuthAllowsConsumer,
   rateLimitAllowsConsumer,
   acmeScopes,
+  aclCommonProtocols,
+  acl314Protocols,
   aiProxyTargets,
   authPlugins,
 });

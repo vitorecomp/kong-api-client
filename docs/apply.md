@@ -131,7 +131,7 @@ When an entity already exists in Kong, `apply()` compares the declared entry aga
 - **Declared fields only:** fields you omit from your config are ignored, so Kong defaults and fields managed elsewhere do not cause updates.
 - **Records recursively:** nested objects with fixed schema fields (such as `config.queue` or `healthchecks.active`) are compared recursively for declared keys only.
 - **Arrays in order:** ordinary arrays (such as `routes.paths`) are compared element by element in order.
-- **Sets without order:** fields defined as Kong `set` types in the recorded schemas (for example `tags`, `routes.protocols`, `routes.methods`, `routes.snis`, `plugins.protocols`, `jwt` `config.claims_to_verify`, `key-auth` `config.identity_realms`, and `session` `config.bind`) are compared without regard to order or duplicates — `['https', 'http']` equals `['http', 'https']`.
+- **Sets without order:** fields defined as Kong `set` types in the recorded schemas (for example `tags`, `routes.protocols`, `routes.methods`, `routes.snis`, `routes.sources`, `routes.destinations`, `plugins.protocols`, `jwt` `config.claims_to_verify`, `key-auth` `config.identity_realms`, and `session` `config.bind`) are compared without regard to order or duplicates — `['https', 'http']` equals `['http', 'https']`. When a set contains partly declared record items (such as `routes.sources`), two declared items are treated as duplicates only when each equals the other in both directions, so item order does not trigger repeated updates.
 - **Maps whole:** fields defined as Kong `map` types (for example `routes.headers`, `upstreams.healthchecks.active.headers`, `http-log` `config.headers`, `opentelemetry` `config.headers` and `config.resource_attributes`, `response-ratelimiting` `config.limits`, and `custom_fields_by_lua`) are compared as a whole. Removing a key from a declared map triggers a `PATCH` that replaces the map and removes that key in Kong.
 - **`null` equals absent:** declaring a field as `null` matches both `null` and an omitted (`undefined`) field in Kong's stored entity.
 - **References by name or `id`:** foreign-key references (`routes.service`, `plugins.service`, `plugins.route`, `plugins.consumer`) may be written using `{ id }`, `{ name }` (for services and routes), or `{ username }` (for consumers). `apply()` resolves name/username references to UUIDs (from entities created or fetched earlier in the run, or by looking up pre-existing external entities) before comparing against Kong's stored `{ id }`.
@@ -157,11 +157,27 @@ When an entity already exists in Kong, `apply()` compares the declared entry aga
 
 Options (`ApplyOptions`):
 
-- **`dryRun`** (default `false`): reads Kong and computes every planned create, update, unchanged, and delete entry without sending any write request (`POST`, `PUT`, `PATCH`, or `DELETE`).
-- **`prune`** (default `false`): after applying, deletes entities carrying `tag` that are no longer present in `config`, in reverse dependency order (`plugins` → `consumers` → `routes` → `services` → `targets` → `upstreams` → `vaults` → `snis` → `ca_certificates` → `certificates`):
-  - **Never touches** untagged entities, entities managed under a different `tag`, or resources outside `ApplyConfig` (such as credentials, `keys`, `key-sets`, `sessions`, and `acme_storage`).
-  - **Targets per upstream:** Kong only lists targets underneath an upstream, so `prune` checks managed targets on every upstream named in `config.upstreams` or `config.targets`. Dropping an entire managed upstream deletes the upstream and lets Kong cascade-delete its targets.
+- **`dryRun`** (default `false`): reads Kong and computes every planned create, update, unchanged, and delete entry without sending any write request (`POST`, `PUT`, `PATCH`, or `DELETE`). With `prune: true`, a dry run skips entities that this run adopts or renames, reporting the same planned deletes as the real run.
+- **`prune`** (default `false`): after applying, deletes managed entities carrying `tag` that are no longer declared in `config`, in reverse dependency order (`plugins` → `consumers` → `routes` → `services` → `targets` → `upstreams` → `vaults` → `snis` → `ca_certificates` → `certificates`).
 - **`tag`** (default `'managed-by:kong-api-client'`): scopes ownership when multiple services or teams share one Kong cluster. Running `kong.apply({}, { prune: true, tag })` removes every entity managed under that tag.
+- **`signal`** (`AbortSignal`, optional): forwarded to every Admin API request during apply and prune. If aborted, `apply()` stops immediately and throws `KongApplyError` with `signal.reason` as `error.cause` and all changes completed so far in `error.result`.
+
+### Prune behaviour and safety
+
+> [!WARNING]
+> `prune: true` deletes entities from Kong and can trigger **Kong cascade deletes** of untagged entities and credentials. Always preview with `{ dryRun: true, prune: true, tag }` first, and give every independent configuration its own `tag`.
+
+Understand these rules before enabling `prune: true`:
+
+- **What `prune` deletes directly:** for each of the ten `ApplyConfig` resource types, `prune` lists entities carrying `tag` (re-checking client-side that `tag` is present on each entity) and sends `DELETE` for every entity whose key is not in `config`. Because Kong only lists targets underneath an upstream, `prune` checks managed targets on every upstream named in `config.upstreams` or `config.targets`. `prune` does not send direct `DELETE` requests to entities without `tag`, entities carrying a different `tag`, or collections outside `ApplyConfig` (`keys`, `key-sets`, `sessions`, `acme_storage`, and consumer credentials).
+- **Kong cascade-deletes dependent entities regardless of tags:** deleting a parent entity causes Kong itself to delete its children even if those children are untagged, tagged differently, or outside `ApplyConfig`:
+  - Pruning a **consumer** deletes all of its credentials (`key-auth`, `basic-auth`, `hmac-auth`, `jwt`, `oauth2`, `acls`) and any plugins attached to it.
+  - Pruning a **service**, **route**, or **consumer** deletes all plugins attached to it, whether tagged or not.
+  - Pruning an **upstream** deletes all of its targets, whether tagged or not.
+  - Pruning a **certificate** deletes its SNIs, whether tagged or not.
+- **`config` is the complete desired state for `tag`:** omitting a section from `config` (for example passing only `{ services: [...] }` without `routes`) is treated as an empty list for that section and prunes every entity of that type carrying `tag`. Running two separate configs with the same `tag` causes each run to prune the entities created by the other — assign a distinct `tag` (such as `'managed-by:orders-team'`) to each config.
+- **Adoption makes existing entities prunable:** if an entity already exists in Kong with the same key (for example a service with the same `name`, a consumer with the same `username`, or an existing plugin adopted by `instance_name` or by name + scope), `apply()` stamps it with `tag`. Once stamped, removing that entity from a subsequent `config` with `prune: true` will delete it (and cascade-delete its dependents).
+- **Refused deletes stop the run with `KongApplyError`:** Kong refuses to delete a parent entity that is still referenced by an entity `prune` did not delete (for example an unmanaged route pointing at a managed service, or an unmanaged service or upstream using a managed certificate as its `client_certificate`). When Kong rejects a `DELETE`, `prune` stops immediately and throws `KongApplyError`; changes already applied or pruned earlier in the run are not rolled back.
 
 ```ts
 import { Kong, type ApplyConfig } from 'kong-api-client';
@@ -200,13 +216,13 @@ for (const change of applied.changes) {
 
 ## Error handling (`KongApplyError`)
 
-If any step fails (for example Kong rejects an entity with `400 schema violation` or a network error occurs), `kong.apply()` stops immediately and throws `KongApplyError` (a subclass of `KongError`). **Nothing is rolled back** — entities created or updated earlier in the run stay in Kong.
+If any step fails (for example Kong rejects an entity with `400 schema violation`, a network error occurs, or `options.signal` is aborted), `kong.apply()` stops immediately and throws `KongApplyError` (a subclass of `KongError`). **Nothing is rolled back** — entities created or updated earlier in the run stay in Kong.
 
 `KongApplyError` exposes:
 
-- `error.failed`: `{ type, key, action }` identifying the step that failed.
-- `error.result`: partial `ApplyResult` containing every change completed before the failure.
-- `error.cause`: the underlying error (such as `KongHttpError`, `KongTimeoutError`, or `KongConnectionError`).
+- `error.failed`: `{ type, key, action }` identifying the step that failed, where `action` is `'read' | 'create' | 'update' | 'delete'`. Entity lookups, foreign-key reference resolution, and prune list requests report `action: 'read'` (with message `Failed to read <type> "<key>": ...`), while `ApplyChange['action']` remains `'create' | 'update' | 'unchanged' | 'delete'`.
+- `error.result`: partial `ApplyResult` containing every change completed before the failure or abort.
+- `error.cause`: the underlying error (such as `KongHttpError`, `KongTimeoutError`, `KongConnectionError`, or the `AbortSignal`'s abort reason when cancelled via `options.signal`).
 
 ```ts
 import { Kong, KongApplyError, KongHttpError } from 'kong-api-client';
@@ -237,8 +253,8 @@ try {
 
 `kong.apply()` uses a `const` tuple type parameter (`ApplyConfig<P>`) for `config.plugins`:
 
-- **Inline config (`kong.apply({ plugins: [...] })`):** TypeScript infers each plugin's literal `name`, so each entry's `config` is checked against that plugin's generated config interface (unknown fields and wrong types fail to compile; custom plugin names fall back to `Record<string, unknown>`).
-- **Variable typed `ApplyConfig`:** when a config is stored in a variable annotated as plain `ApplyConfig` (with no type argument, where `P` defaults to `string[]`), plugin names widen to `string` and `config` widens to `Record<string, unknown>`. You still get full checking on `instance_name` and all non-plugin resources, but not on plugin-specific `config` fields.
+- **Inline config (`kong.apply({ plugins: [...] })`):** TypeScript infers each plugin's literal `name`, so each entry's `config` is checked against that plugin's generated config interface (`ConfigOf<N>`). Unknown fields and wrong types fail to compile, and for the 16 plugins in `RequiredConfigPluginName` (such as `'http-log'`), omitting `config` also fails to compile; `config` stays optional for other plugins (such as `'cors'`) and for custom plugin names (which fall back to `Record<string, unknown>`).
+- **Variable typed `ApplyConfig`:** when a config is stored in a variable annotated as plain `ApplyConfig` (with no type argument, where `P` defaults to `string[]`), plugin names widen to `string` and `config` is optional and widens to `Record<string, unknown>`. You still get full checking on `instance_name` and all non-plugin resources, but not on plugin-specific `config` fields.
 - **Keeping strict plugin config types on a variable:** specify the plugin-name tuple on `ApplyConfig<[...]>`:
 
 ```ts
@@ -304,7 +320,7 @@ await kong.apply(dynamicConfig);
 > [!WARNING]
 > `kong.deleteAll()` deletes **every entity** across all 20 first-class Kong resource collections regardless of tags. It is intended for **test setups and disposable environments only** — never run it against a shared or production gateway.
 
-Because it is destructive, `deleteAll()` requires the literal confirmation `{ confirm: 'delete-everything' }` (enforced by TypeScript and checked at runtime, throwing `KongError` otherwise). It deletes children before parents, paging through every collection until empty (even past Kong's 100-item default page size):
+Because it is destructive, `deleteAll()` requires the literal confirmation `{ confirm: 'delete-everything' }` (enforced by TypeScript and checked at runtime, throwing `KongError` otherwise) and accepts an optional `signal?: AbortSignal` forwarded to every request. It deletes children before parents, paging through every collection until empty (even past Kong's 100-item default page size):
 
 1. `plugins`
 2. `oauth2Tokens`
@@ -322,13 +338,18 @@ Because it is destructive, `deleteAll()` requires the literal confirmation `{ co
 14. `sessions`
 15. `acmeStorage`
 
-It returns `{ deleted }`, a `Record<string, number>` mapping each of those 20 collection keys to the number of entities deleted:
+If a collection's list endpoint answers `404` (for example on a gateway started without that plugin loaded), `deleteAll()` skips that collection instead of failing and records its name in `skipped`. If a listed page contains no entities that were not already deleted during the run, `deleteAll()` throws `KongError` instead of looping indefinitely.
+
+It returns `DeleteAllResult` (`{ deleted, skipped }`), where `deleted` is `Record<DeleteAllCollection, number>` and `skipped` is `DeleteAllCollection[]` (`DeleteAllCollection` is exported from `kong-api-client`):
 
 ```ts
 import { Kong } from 'kong-api-client';
 
 const kong = new Kong({ adminUrl: 'http://localhost:8001' });
 
-const { deleted } = await kong.deleteAll({ confirm: 'delete-everything' });
-console.log(deleted.services, deleted.routes, deleted.consumers);
+const { deleted, skipped } = await kong.deleteAll({
+  confirm: 'delete-everything',
+  signal: AbortSignal.timeout(30_000),
+});
+console.log(deleted.services, deleted.routes, deleted.consumers, skipped);
 ```

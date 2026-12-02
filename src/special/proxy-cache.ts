@@ -39,9 +39,17 @@ export class ProxyCacheApi {
     });
   }
 
-  /** Retrieves a cached response by cache key (`GET /proxy-cache/{cacheKey}`). */
+  /**
+   * Retrieves a cached response by cache key (`GET /proxy-cache/{cacheKey}`).
+   *
+   * @throws {@link KongError} If `cacheKey` is not a string, is empty, or is `.` or `..`.
+   */
   get(cacheKey: string, options?: CallOptions): Promise<ProxyCacheEntry>;
-  /** Retrieves a cached response scoped to one `proxy-cache` plugin (`GET /proxy-cache/{pluginId}/caches/{cacheKey}`). */
+  /**
+   * Retrieves a cached response scoped to one `proxy-cache` plugin (`GET /proxy-cache/{pluginId}/caches/{cacheKey}`).
+   *
+   * @throws {@link KongError} If `cacheKey` or `pluginId` is not a string, is empty, or is `.` or `..`.
+   */
   get(cacheKey: string, pluginId: string, options?: CallOptions): Promise<ProxyCacheEntry>;
   async get(
     cacheKey: string,
@@ -63,9 +71,17 @@ export class ProxyCacheApi {
     });
   }
 
-  /** Deletes a cached response by cache key (`DELETE /proxy-cache/{cacheKey}`). */
+  /**
+   * Deletes a cached response by cache key (`DELETE /proxy-cache/{cacheKey}`).
+   *
+   * @throws {@link KongError} If `cacheKey` is not a string, is empty, or is `.` or `..`.
+   */
   delete(cacheKey: string, options?: CallOptions): Promise<void>;
-  /** Deletes a cached response scoped to one `proxy-cache` plugin (`DELETE /proxy-cache/{pluginId}/caches/{cacheKey}`). */
+  /**
+   * Deletes a cached response scoped to one `proxy-cache` plugin (`DELETE /proxy-cache/{pluginId}/caches/{cacheKey}`).
+   *
+   * @throws {@link KongError} If `cacheKey` or `pluginId` is not a string, is empty, or is `.` or `..`.
+   */
   delete(cacheKey: string, pluginId: string, options?: CallOptions): Promise<void>;
   async delete(
     cacheKey: string,
