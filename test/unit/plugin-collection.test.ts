@@ -90,7 +90,7 @@ describe('PluginCollection', () => {
     expectTypeOf(typed.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
 
     const untyped = await plugins.update('p-4', { enabled: false });
-    expectTypeOf(untyped).toEqualTypeOf<Plugin<string>>();
+    expectTypeOf(untyped).toEqualTypeOf<Plugin>();
 
     fake.json({
       id: 'p-4',

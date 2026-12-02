@@ -18,7 +18,7 @@ describe('upstreams, nested targets, and upstream client_certificate', () => {
         slots: 200,
         algorithm: 'least-connections',
         host_header: 'api.example.invalid',
-        tags: tag ? [tag] : undefined,
+        ...(tag ? { tags: [tag] } : {}),
       }),
       getKey: (upstream) => upstream.name,
       update: {
@@ -56,7 +56,7 @@ describe('upstreams, nested targets, and upstream client_certificate', () => {
           return {
             target: `10.0.0.${hostOctet}:8080`,
             weight: 50,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           };
         },
         // Exercises get('host:port') through segment() encoding ':' as '%3A'

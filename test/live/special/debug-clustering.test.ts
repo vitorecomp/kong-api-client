@@ -8,7 +8,7 @@ describe('live special: debug and clustering endpoints', () => {
   it('reads and updates node and cluster log levels via /debug/*', async () => {
     const initial = await kong.debug.getLogLevel();
     expect(initial.message).toMatch(/log level/i);
-    const initialLevelMatch = initial.message.match(/:\s*([a-z]+)\s*$/i);
+    const initialLevelMatch = /:\s*([a-z]+)\s*$/i.exec(initial.message);
     const restoreLevel = initialLevelMatch?.[1] ?? 'notice';
 
     try {

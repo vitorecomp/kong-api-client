@@ -36,7 +36,7 @@ export interface PluginScopeIds {
 /** Options accepted by {@link PluginsApi.enable}. */
 export type EnableOptions<N extends string = string> = CallOptions & {
   /** Scope to attach the plugin to. Omit for a global plugin. */
-  on?: PluginScope;
+  on?: PluginScope | undefined;
   /** Explicit Kong `instance_name`. Defaults to a name derived from the plugin name and scope. */
   instanceName?: string;
   /** Whether the plugin is enabled. */
@@ -44,7 +44,7 @@ export type EnableOptions<N extends string = string> = CallOptions & {
   /** Protocols on which the plugin runs. */
   protocols?: NonNullable<PluginInput['protocols']>;
   /** Tags attached to the plugin entity. */
-  tags?: string[];
+  tags?: string[] | undefined;
 } & ([N] extends [never]
     ? {
         /** Plugin configuration, typed from the plugin name when known. */

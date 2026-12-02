@@ -12,7 +12,7 @@ describe('vaults', () => {
         prefix: unique('vlt').toLowerCase(),
         description: 'initial vault description',
         config: { prefix: 'KONG_TEST_VAULT_' },
-        tags: tag ? [tag] : undefined,
+        ...(tag ? { tags: [tag] } : {}),
       }),
       getKey: (vault) => vault.prefix,
       update: {

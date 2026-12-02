@@ -363,9 +363,9 @@ describe('Transport headers', () => {
     });
 
     expect(calls).toBe(2);
-    expect(fake.requests[0]!.headers['authorization']).toBe('Bearer token-1');
+    expect(fake.requests[0]!.headers.authorization).toBe('Bearer token-1');
     expect(fake.requests[0]!.headers['x-from']).toBe('async');
-    expect(fake.requests[1]!.headers['authorization']).toBe('Bearer override');
+    expect(fake.requests[1]!.headers.authorization).toBe('Bearer override');
     expect(fake.requests[1]!.headers['x-from']).toBe('async');
   });
 });
@@ -744,7 +744,9 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
         req.signal?.addEventListener('abort', () => {
           reject(new DOMException('Generic abort', 'AbortError'));
         });
-        queueMicrotask(() => inFlight.abort(inFlightReason));
+        queueMicrotask(() => {
+          inFlight.abort(inFlightReason);
+        });
       });
     });
 
@@ -768,7 +770,9 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
           const reason: unknown = req.signal?.reason;
           reject(reason instanceof Error ? reason : new DOMException('Aborted', 'AbortError'));
         });
-        queueMicrotask(() => defaultAbort.abort());
+        queueMicrotask(() => {
+          defaultAbort.abort();
+        });
       });
     });
 
@@ -797,7 +801,9 @@ async function startTestServer(
 ): Promise<{ url: string; close: () => Promise<void> }> {
   const server = createServer(handler);
   await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve());
+    server.listen(0, '127.0.0.1', () => {
+      resolve();
+    });
   });
   const address = server.address() as AddressInfo;
   return {

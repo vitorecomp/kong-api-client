@@ -14,7 +14,7 @@ describe('routes and nested route plugins', () => {
         strip_path: false,
         preserve_host: true,
         regex_priority: 10,
-        tags: tag ? [tag] : undefined,
+        ...(tag ? { tags: [tag] } : {}),
       }),
       getKey: (route) => {
         expect(route.name).toBeTruthy();
@@ -63,7 +63,7 @@ describe('routes and nested route plugins', () => {
             instance_name: unique(`route-${name}`),
             enabled: false,
             protocols: ['http'],
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           };
         },
         getKey: (plugin) => {

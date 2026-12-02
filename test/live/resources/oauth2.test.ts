@@ -20,7 +20,7 @@ describe('oauth2 credentials, nested oauth2 tokens, and oauth2 consumer singleto
           client_id: unique('oauth2-top-cid'),
           redirect_uris: ['https://example.com/callback'],
           client_type: 'public',
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (cred) => cred.client_id,
         update: {
@@ -36,7 +36,7 @@ describe('oauth2 credentials, nested oauth2 tokens, and oauth2 consumer singleto
             consumer: { id: consumer.id },
             name: current.name,
             client_id: current.client_id,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted, before) => {
             expect(upserted.name).toBe(before.name);

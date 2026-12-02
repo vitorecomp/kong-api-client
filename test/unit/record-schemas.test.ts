@@ -60,35 +60,37 @@ describe('schema recorder safety and normalization', () => {
       structureOnly: false,
     });
 
-    expect(() => validateGatewayTarget('unknown', 'community', '3.9.5', false)).toThrow(
-      /Unknown target/,
-    );
+    expect(() => {
+      validateGatewayTarget('unknown', 'community', '3.9.5', false);
+    }).toThrow(/Unknown target/);
   });
 
   it('verifies gateway edition and version against the target and refuses enterprise without --structure-only', () => {
-    expect(() => validateGatewayTarget('kong-3.9', 'enterprise', '3.9.5', false)).toThrow(
-      /enterprise.*--structure-only/i,
-    );
-    expect(() => validateGatewayTarget('kong-3.9', 'enterprise', '3.9.5', true)).toThrow(
-      /Expected gateway edition "community".*got "enterprise"/,
-    );
-    expect(() => validateGatewayTarget('kong-3.9', 'community', '3.8.1', false)).toThrow(
-      /Expected gateway version matching 3\.9\.\*.*got "3\.8\.1"/,
-    );
-    expect(() =>
-      validateGatewayTarget('kong-gateway-3.14', 'enterprise', '3.14.0.18', false),
-    ).toThrow(/without --structure-only/);
-    expect(() =>
-      validateGatewayTarget('kong-gateway-3.14', 'community', '3.14.0.18', true),
-    ).toThrow(/Expected gateway edition "enterprise".*got "community"/);
-    expect(() =>
-      validateGatewayTarget('kong-gateway-3.14', 'enterprise', '3.13.0.0', true),
-    ).toThrow(/Expected gateway version matching 3\.14\.\*.*got "3\.13\.0\.0"/);
+    expect(() => {
+      validateGatewayTarget('kong-3.9', 'enterprise', '3.9.5', false);
+    }).toThrow(/enterprise.*--structure-only/i);
+    expect(() => {
+      validateGatewayTarget('kong-3.9', 'enterprise', '3.9.5', true);
+    }).toThrow(/Expected gateway edition "community".*got "enterprise"/);
+    expect(() => {
+      validateGatewayTarget('kong-3.9', 'community', '3.8.1', false);
+    }).toThrow(/Expected gateway version matching 3\.9\.\*.*got "3\.8\.1"/);
+    expect(() => {
+      validateGatewayTarget('kong-gateway-3.14', 'enterprise', '3.14.0.18', false);
+    }).toThrow(/without --structure-only/);
+    expect(() => {
+      validateGatewayTarget('kong-gateway-3.14', 'community', '3.14.0.18', true);
+    }).toThrow(/Expected gateway edition "enterprise".*got "community"/);
+    expect(() => {
+      validateGatewayTarget('kong-gateway-3.14', 'enterprise', '3.13.0.0', true);
+    }).toThrow(/Expected gateway version matching 3\.14\.\*.*got "3\.13\.0\.0"/);
 
-    expect(() => validateGatewayTarget('kong-3.9', 'community', '3.9.5', false)).not.toThrow();
-    expect(() =>
-      validateGatewayTarget('kong-gateway-3.14', 'enterprise', '3.14.0.18', true),
-    ).not.toThrow();
+    expect(() => {
+      validateGatewayTarget('kong-3.9', 'community', '3.9.5', false);
+    }).not.toThrow();
+    expect(() => {
+      validateGatewayTarget('kong-gateway-3.14', 'enterprise', '3.14.0.18', true);
+    }).not.toThrow();
   });
 
   it('fetches everything into memory before replacing any existing committed files', async () => {

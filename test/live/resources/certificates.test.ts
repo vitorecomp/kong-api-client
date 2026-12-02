@@ -14,7 +14,7 @@ describe('certificates and nested services, snis, and upstreams', () => {
         key: TLS_FIXTURES.rsaKey,
         cert_alt: TLS_FIXTURES.ecdsaCert,
         key_alt: TLS_FIXTURES.ecdsaKey,
-        tags: tag ? [tag] : undefined,
+        ...(tag ? { tags: [tag] } : {}),
       }),
       update: {
         patch: { cert: TLS_FIXTURES.rsa2Cert, key: TLS_FIXTURES.rsa2Key },
@@ -54,7 +54,7 @@ describe('certificates and nested services, snis, and upstreams', () => {
           port: 8443,
           retries: 7,
           connect_timeout: 12_000,
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (service) => {
           expect(service.name).toBeTruthy();
@@ -137,7 +137,7 @@ describe('certificates and nested services, snis, and upstreams', () => {
           name: `${unique('cert-up')}.example.invalid`,
           slots: 300,
           algorithm: 'least-connections',
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (upstream) => upstream.name,
         update: {

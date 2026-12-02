@@ -154,8 +154,13 @@ type PendingResource = RefResource | 'upstreams';
 type StandardResourceType = Exclude<keyof ApplyConfig, 'targets'>;
 type ApplyFailureAction = KongApplyError['failed']['action'];
 type ApplyResources = KongResources & { readonly plugins: PluginsApi };
-type TaggedEntity = { id: string; tags: string[] | null };
-type TaggedInput = { tags?: string[] | null };
+interface TaggedEntity {
+  id: string;
+  tags: string[] | null;
+}
+interface TaggedInput {
+  tags?: string[] | null;
+}
 
 interface NormalizedApplyConfig {
   certificates?: ApplyConfig['certificates'];
@@ -167,7 +172,7 @@ interface NormalizedApplyConfig {
   services?: ApplyConfig['services'];
   routes?: ApplyConfig['routes'];
   consumers?: ApplyConfig['consumers'];
-  plugins?: Array<PluginInput & { instance_name: string }>;
+  plugins?: Array<PluginInput & { instance_name: string }> | undefined;
 }
 
 interface StandardResourceModels {
@@ -234,13 +239,13 @@ interface StandardResourceDescriptor<K extends StandardResourceType> {
   ) => Collection<StandardResourceModels[K]['entity'], StandardResourceModels[K]['input']>;
   readonly items: (
     config: NormalizedApplyConfig,
-  ) => readonly StandardResourceModels[K]['item'][] | undefined;
+  ) => ReadonlyArray<StandardResourceModels[K]['item']> | undefined;
   readonly refKind?: RefResource;
   readonly trackPending?: PendingResource;
   readonly prepare?: (
     item: StandardResourceModels[K]['item'],
   ) => StandardResourceModels[K]['input'];
-  readonly refFields?: readonly (readonly [string, RefResource])[];
+  readonly refFields?: ReadonlyArray<readonly [string, RefResource]>;
   readonly findAdopted?: (
     state: ApplyState,
     item: StandardResourceModels[K]['item'],
@@ -379,11 +384,17 @@ function toTypedPatch<I extends TaggedInput>(patch: Record<string, unknown>): Pa
 function normalizePluginInput<N extends string>(
   plugin: PluginInput<N> & { instance_name: string },
 ): PluginInput & { instance_name: string } {
-  const { config, ...rest } = plugin;
+  const wide: Omit<PluginInput, 'config'> & {
+    instance_name: string;
+    config?: object | null;
+  } = plugin;
+  const { config, ...rest } = wide;
+  if (config === undefined) {
+    return rest;
+  }
   return {
     ...rest,
-    config:
-      config === null || config === undefined ? config : Object.fromEntries(Object.entries(config)),
+    config: config === null ? null : Object.fromEntries(Object.entries(config)),
   };
 }
 
@@ -440,7 +451,7 @@ async function resolveReference(
 
 async function resolveRefFields(
   state: ApplyState,
-  refFields: readonly (readonly [string, RefResource])[],
+  refFields: ReadonlyArray<readonly [string, RefResource]>,
   desired: object,
 ): Promise<Record<string, ResolvedRefValue>> {
   const refs: Record<string, ResolvedRefValue> = {};
@@ -482,14 +493,14 @@ async function findAdoptedPlugin(
   }
 }
 
-async function reconcileExistingEntity<E extends TaggedEntity>(params: {
+async function reconcileExistingEntity(params: {
   state: ApplyState;
   type: keyof ApplyConfig;
   key: string;
   desired: object;
-  existing: E;
-  pluginName?: string;
-  resolvedRefs?: Readonly<Record<string, ResolvedRefValue>>;
+  existing: TaggedEntity;
+  pluginName?: string | undefined;
+  resolvedRefs?: Readonly<Record<string, ResolvedRefValue>> | undefined;
   performUpdate: (patch: Record<string, unknown>) => Promise<void>;
 }): Promise<void> {
   const { state, type, key, desired, existing, pluginName, resolvedRefs, performUpdate } = params;

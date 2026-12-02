@@ -18,7 +18,7 @@ describe('hmac-auths and hmac-auth consumer singleton', () => {
           consumer: { id: consumer.id },
           username: unique('hmac-top-user'),
           secret: 'initial-hmac-secret',
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (cred) => cred.username,
         update: {
@@ -33,7 +33,7 @@ describe('hmac-auths and hmac-auth consumer singleton', () => {
           makeInput: (current, tag) => ({
             consumer: { id: consumer.id },
             username: current.username,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted, before) => {
             expect(upserted.username).toBe(before.username);

@@ -50,7 +50,7 @@ export async function runDeleteAll(
   resources: KongResources,
   options: DeleteAllOptions,
 ): Promise<DeleteAllResult> {
-  if (!options || options.confirm !== 'delete-everything') {
+  if (options?.confirm !== 'delete-everything') {
     throw new KongError(
       'deleteAll() requires { confirm: "delete-everything" } to confirm deleting all entities',
     );

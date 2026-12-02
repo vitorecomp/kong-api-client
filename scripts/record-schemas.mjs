@@ -444,8 +444,8 @@ export async function renormalizeCommittedSchemas(repoRoot = REPO_ROOT) {
  * @property {string} adminUrl
  * @property {string} target
  * @property {boolean} [structureOnly]
- * @property {string} [onlyFrom]
- * @property {string} [image]
+ * @property {string | undefined} [onlyFrom]
+ * @property {string | undefined} [image]
  * @property {string} [repoRoot]
  * @property {number} [timeoutMs]
  * @property {typeof fetch} [fetchImpl]

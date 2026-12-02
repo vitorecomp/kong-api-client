@@ -54,7 +54,7 @@ describe('live special: plugins and upstreams special endpoints', () => {
       const initialHealth = await eventually(async () => {
         const health = await kong.upstreams.health(upstreamName);
         const first = health.data[0];
-        if (!first || first.health !== 'HEALTHY') {
+        if (first?.health !== 'HEALTHY') {
           throw new Error(`Waiting for HEALTHY target, got ${JSON.stringify(health)}`);
         }
         return health;
@@ -82,7 +82,7 @@ describe('live special: plugins and upstreams special endpoints', () => {
       await eventually(async () => {
         const h = await kong.upstreams.health(upstreamName);
         if (h.data[0]?.health !== 'UNHEALTHY') {
-          throw new Error(`Expected UNHEALTHY, got ${h.data[0]?.health}`);
+          throw new Error(`Expected UNHEALTHY, got ${h.data[0]?.health ?? 'undefined'}`);
         }
       });
 
@@ -90,7 +90,7 @@ describe('live special: plugins and upstreams special endpoints', () => {
       await eventually(async () => {
         const h = await kong.upstreams.health(upstreamName);
         if (h.data[0]?.health !== 'HEALTHY') {
-          throw new Error(`Expected HEALTHY, got ${h.data[0]?.health}`);
+          throw new Error(`Expected HEALTHY, got ${h.data[0]?.health ?? 'undefined'}`);
         }
       });
 
@@ -101,7 +101,9 @@ describe('live special: plugins and upstreams special endpoints', () => {
       await eventually(async () => {
         const h = await kong.upstreams.health(upstreamName);
         if (h.data[0]?.health !== 'UNHEALTHY') {
-          throw new Error(`Expected UNHEALTHY after address override, got ${h.data[0]?.health}`);
+          throw new Error(
+            `Expected UNHEALTHY after address override, got ${h.data[0]?.health ?? 'undefined'}`,
+          );
         }
       });
 
@@ -111,7 +113,9 @@ describe('live special: plugins and upstreams special endpoints', () => {
       await eventually(async () => {
         const h = await kong.upstreams.health(upstreamName);
         if (h.data[0]?.health !== 'HEALTHY') {
-          throw new Error(`Expected HEALTHY after address override, got ${h.data[0]?.health}`);
+          throw new Error(
+            `Expected HEALTHY after address override, got ${h.data[0]?.health ?? 'undefined'}`,
+          );
         }
       });
     } finally {

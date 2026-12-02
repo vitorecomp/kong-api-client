@@ -108,14 +108,16 @@ describe('Kong client', () => {
     it('does not expose transport or targets publicly on the Kong type', () => {
       const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: createFakeFetch().fetch });
 
-      const typeChecks = () => {
-        // @ts-expect-error transport is protected and not part of the public Kong API
-        void kong.transport;
-        // @ts-expect-error targets is nested-only and absent from Kong
-        void kong.targets;
+      const typeChecks = (): unknown[] => {
         expectTypeOf(
           kong.plugins.create({ name: 'http-log', config: { http_endpoint: 'https://x' } }),
         ).toEqualTypeOf<Promise<Plugin<'http-log'>>>();
+        return [
+          // @ts-expect-error transport is protected and not part of the public Kong API
+          kong.transport,
+          // @ts-expect-error targets is nested-only and absent from Kong
+          kong.targets,
+        ];
       };
       expect(typeof typeChecks).toBe('function');
 

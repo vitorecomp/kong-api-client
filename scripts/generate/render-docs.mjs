@@ -208,7 +208,7 @@ export function formatDocType(def39, def314, entityContext) {
  *   isShorthand?: boolean;
  *   only39Parent?: boolean;
  *   only314Parent?: boolean;
- *   pluginName?: string;
+ *   pluginName?: string | undefined;
  * }} [options]
  * @returns {string}
  */

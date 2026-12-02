@@ -128,7 +128,7 @@ export class Collection<E, I> {
    */
   async delete(key: string, options?: CallOptions): Promise<void> {
     const encoded = segment(key);
-    await this.transport.request<unknown>({
+    await this.transport.request({
       method: 'DELETE',
       path: `${this.basePath}/${encoded}`,
       signal: options?.signal,

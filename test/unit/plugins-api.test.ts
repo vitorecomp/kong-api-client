@@ -952,7 +952,7 @@ describe('PluginsApi', () => {
     it('requires config only on plugins with required fields and rejects unknown fields in enable()', () => {
       const { plugins } = makePluginsApi();
 
-      const typeErrors = async () => {
+      const typeErrors = async (dynamicName: string) => {
         // @ts-expect-error options with config is required for http-log
         await plugins.enable('http-log');
         await plugins.enable(
@@ -968,7 +968,6 @@ describe('PluginsApi', () => {
         await plugins.enable('cors');
         await plugins.enable('cors', optionalCors);
         await plugins.enable('my-custom-plugin');
-        const dynamicName: string = 'http-log';
         await plugins.enable(dynamicName);
         await plugins.enable('http-log', {
           // @ts-expect-error unknown field on a known plugin

@@ -4,10 +4,7 @@ import { cleanupCreatedIds, exerciseSingleton } from './crud.js';
 import { unique } from './live.js';
 
 /** Options for {@link exerciseCollectionWithTagReset}. */
-export interface CollectionTagResetOptions<
-  E extends { id: string; tags: Array<string> | null },
-  I,
-> {
+export interface CollectionTagResetOptions<E extends { id: string; tags: string[] | null }, I> {
   /** Builds a create payload carrying the supplied `tag`. */
   makeCreateInput: (tag: string) => I;
   /**
@@ -46,10 +43,9 @@ export interface CollectionTagResetOptions<
  * `null`, and the 3-entity pagination check then creates three fresh entities
  * sharing a unique pagination tag.
  */
-export function exerciseCollectionWithTagReset<
-  E extends { id: string; tags: Array<string> | null },
-  I,
->(collection: Collection<E, I>): (options: CollectionTagResetOptions<E, I>) => Promise<void> {
+export function exerciseCollectionWithTagReset<E extends { id: string; tags: string[] | null }, I>(
+  collection: Collection<E, I>,
+): (options: CollectionTagResetOptions<E, I>) => Promise<void> {
   return async (options) => {
     const { makeCreateInput, getKey, update, upsert } = options;
     const initialTag = unique('crud-init-tag');

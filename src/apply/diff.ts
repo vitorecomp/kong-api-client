@@ -16,7 +16,7 @@ export interface DiffEntityOptions {
    * Pre-resolved foreign-key references keyed by top-level field name
    * (for example `service`, `route`, `consumer`).
    */
-  resolvedRefs?: Readonly<Record<string, ResolvedRefValue>>;
+  resolvedRefs?: Readonly<Record<string, ResolvedRefValue>> | undefined;
 }
 
 /** Result of comparing a desired entity declaration against the stored Kong entity. */
@@ -74,7 +74,7 @@ export function tokenizeSchemaPath(pattern: string): string[] {
 
 function matchesSchemaPath(
   pathTokens: readonly string[],
-  patterns: readonly (readonly string[])[],
+  patterns: ReadonlyArray<readonly string[]>,
 ): boolean {
   for (const pattern of patterns) {
     if (pattern.length !== pathTokens.length) {
@@ -128,8 +128,8 @@ function setsEqual(
   desired: readonly unknown[],
   actual: readonly unknown[],
   elemPath: readonly string[],
-  setPatterns: readonly (readonly string[])[],
-  mapPatterns: readonly (readonly string[])[],
+  setPatterns: ReadonlyArray<readonly string[]>,
+  mapPatterns: ReadonlyArray<readonly string[]>,
 ): boolean {
   // Deduplicate desired items only when equal in both directions under declared-fields comparison.
   const uniqueDesired: unknown[] = [];
@@ -176,8 +176,8 @@ export function valuesEqual(
   desired: unknown,
   actual: unknown,
   pathTokens: readonly string[],
-  setPatterns: readonly (readonly string[])[],
-  mapPatterns: readonly (readonly string[])[] = [],
+  setPatterns: ReadonlyArray<readonly string[]>,
+  mapPatterns: ReadonlyArray<readonly string[]> = [],
 ): boolean {
   if (desired === UNRESOLVED_REF) {
     return false;

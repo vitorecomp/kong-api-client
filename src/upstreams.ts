@@ -213,7 +213,7 @@ export class UpstreamsApi extends UpstreamsResource {
         ? `/upstreams/${encodedUpstream}/targets/${encodedTarget}/${colonSegment(address)}/${health}`
         : `/upstreams/${encodedUpstream}/targets/${encodedTarget}/${health}`;
 
-    await this.transport.request<unknown>({
+    await this.transport.request({
       method: 'PUT',
       path,
       signal: callOptions?.signal,

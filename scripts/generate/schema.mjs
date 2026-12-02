@@ -304,7 +304,7 @@ export function collectNestedOneOfNotes(def39, def314, notes) {
  * Builds JSDoc comment lines for a generated TypeScript member from its per-target definitions.
  * @param {SchemaFieldDef | undefined} def39
  * @param {SchemaFieldDef | undefined} def314
- * @param {{ isShorthand?: boolean; suppressTargetNote?: boolean; pluginName?: string }} [options]
+ * @param {{ isShorthand?: boolean; suppressTargetNote?: boolean; pluginName?: string | undefined }} [options]
  * @returns {string[]}
  */
 export function buildFieldJsDocLines(def39, def314, options = {}) {
@@ -524,7 +524,7 @@ export function withNullable(tsType) {
  * @param {'accepted' | 'returned'} mode
  * @param {boolean} insideSingleTarget
  * @param {EntityContext} entityContext
- * @param {{ entityName?: string; isTopLevelEntity?: boolean; pluginName?: string }} [options]
+ * @param {{ entityName?: string; isTopLevelEntity?: boolean; pluginName?: string | undefined }} [options]
  * @returns {string}
  */
 export function renderRecordMembers(

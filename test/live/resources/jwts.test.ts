@@ -18,7 +18,7 @@ describe('jwts and jwt consumer singleton', () => {
           key: unique('jwt-top-key'),
           secret: 'initial-jwt-secret',
           algorithm: 'HS512',
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (jwt) => jwt.key,
         update: {
@@ -33,7 +33,7 @@ describe('jwts and jwt consumer singleton', () => {
           makeInput: (current, tag) => ({
             consumer: { id: consumer.id },
             key: current.key,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted, before) => {
             expect(upserted.key).toBe(before.key);

@@ -204,7 +204,7 @@ export class FakeFetch {
     }
     const response = new Response(JSON.stringify(body), {
       status,
-      statusText: init?.statusText,
+      ...(init?.statusText !== undefined ? { statusText: init.statusText } : {}),
       headers,
     });
     this.queue.push({ kind: 'response', response });
@@ -221,7 +221,7 @@ export class FakeFetch {
     }
     const response = new Response(body, {
       status,
-      statusText: init?.statusText,
+      ...(init?.statusText !== undefined ? { statusText: init.statusText } : {}),
       headers,
     });
     this.queue.push({ kind: 'response', response });
@@ -233,7 +233,7 @@ export class FakeFetch {
     const headers = new Headers(init?.headers);
     const response = new Response(null, {
       status,
-      statusText: init?.statusText,
+      ...(init?.statusText !== undefined ? { statusText: init.statusText } : {}),
       headers,
     });
     this.queue.push({ kind: 'response', response });

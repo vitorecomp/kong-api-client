@@ -12,7 +12,7 @@ export class CacheApi {
 
   /** Purges every entry from Kong's node-level caches (`DELETE /cache`). */
   async purge(options?: CallOptions): Promise<void> {
-    await this.transport.request<unknown>({
+    await this.transport.request({
       method: 'DELETE',
       path: '/cache',
       signal: options?.signal,
@@ -26,7 +26,7 @@ export class CacheApi {
    */
   async get(key: string, options?: CallOptions): Promise<unknown> {
     const encoded = colonSegment(key);
-    return this.transport.request<unknown>({
+    return this.transport.request({
       method: 'GET',
       path: `/cache/${encoded}`,
       signal: options?.signal,
@@ -40,7 +40,7 @@ export class CacheApi {
    */
   async delete(key: string, options?: CallOptions): Promise<void> {
     const encoded = colonSegment(key);
-    await this.transport.request<unknown>({
+    await this.transport.request({
       method: 'DELETE',
       path: `/cache/${encoded}`,
       signal: options?.signal,

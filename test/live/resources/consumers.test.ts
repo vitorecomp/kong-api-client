@@ -14,7 +14,7 @@ describe('consumers and nested consumer resources', () => {
       makeCreateInput: (tag) => ({
         username: unique('consumer'),
         custom_id: unique('consumer-cid'),
-        tags: tag ? [tag] : undefined,
+        ...(tag ? { tags: [tag] } : {}),
       }),
       getKey: (consumer) => {
         expect(consumer.username).toBeTruthy();
@@ -31,7 +31,7 @@ describe('consumers and nested consumer resources', () => {
       upsert: {
         makeInput: (current, tag) => ({
           username: current.username,
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         assertUpserted: (upserted, before) => {
           expect(upserted.username).toBe(before.username);
@@ -127,7 +127,7 @@ describe('consumers and nested consumer resources', () => {
         makeCreateInput: (tag) => ({
           username: unique('hmac-user'),
           secret: 'initial-hmac-secret',
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (cred) => cred.username,
         update: {
@@ -141,7 +141,7 @@ describe('consumers and nested consumer resources', () => {
         upsert: {
           makeInput: (current, tag) => ({
             username: current.username,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted, before) => {
             expect(upserted.username).toBe(before.username);
@@ -166,7 +166,7 @@ describe('consumers and nested consumer resources', () => {
           key: unique('jwt-key'),
           secret: 'initial-jwt-secret',
           algorithm: 'HS512',
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (jwt) => jwt.key,
         update: {
@@ -180,7 +180,7 @@ describe('consumers and nested consumer resources', () => {
         upsert: {
           makeInput: (current, tag) => ({
             key: current.key,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted, before) => {
             expect(upserted.key).toBe(before.key);
@@ -243,7 +243,7 @@ describe('consumers and nested consumer resources', () => {
           client_id: unique('oauth2-cid'),
           redirect_uris: ['https://example.com/callback'],
           client_type: 'public',
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (cred) => cred.client_id,
         update: {
@@ -258,7 +258,7 @@ describe('consumers and nested consumer resources', () => {
           makeInput: (current, tag) => ({
             name: current.name,
             client_id: current.client_id,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted, before) => {
             expect(upserted.name).toBe(before.name);
@@ -296,7 +296,7 @@ describe('consumers and nested consumer resources', () => {
                   headers: ['X-Consumer-Test:1'],
                 },
               },
-              tags: tag ? [tag] : undefined,
+              ...(tag ? { tags: [tag] } : {}),
             };
           }
           if (createCall === 2) {
@@ -308,7 +308,7 @@ describe('consumers and nested consumer resources', () => {
                   headers: ['X-Consumer-Resp:1'],
                 },
               },
-              tags: tag ? [tag] : undefined,
+              ...(tag ? { tags: [tag] } : {}),
             };
           }
           return {
@@ -317,7 +317,7 @@ describe('consumers and nested consumer resources', () => {
             config: {
               minute: 100,
             },
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           };
         },
         getKey: (plugin) => {
@@ -336,7 +336,7 @@ describe('consumers and nested consumer resources', () => {
           makeInput: (current, tag) => ({
             name: current.name,
             instance_name: current.instance_name,
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted, before) => {
             expect(upserted.instance_name).toBe(before.instance_name);

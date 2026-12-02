@@ -29,7 +29,7 @@ describe('plugins and plugin parent singletons', () => {
             service: { id: scopeService.id },
             enabled: false,
             protocols: ['http'],
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           };
         },
         getKey: (plugin) => {

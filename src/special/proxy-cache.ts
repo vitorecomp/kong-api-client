@@ -32,7 +32,7 @@ export class ProxyCacheApi {
 
   /** Purges all cached responses across every `proxy-cache` plugin instance (`DELETE /proxy-cache`). */
   async purge(options?: CallOptions): Promise<void> {
-    await this.transport.request<unknown>({
+    await this.transport.request({
       method: 'DELETE',
       path: '/proxy-cache',
       signal: options?.signal,
@@ -96,7 +96,7 @@ export class ProxyCacheApi {
         ? `/proxy-cache/${segment(pluginId)}/caches/${encodedKey}`
         : `/proxy-cache/${encodedKey}`;
 
-    await this.transport.request<unknown>({
+    await this.transport.request({
       method: 'DELETE',
       path,
       signal: callOptions?.signal,

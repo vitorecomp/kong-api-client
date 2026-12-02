@@ -112,6 +112,9 @@ function loadRepoCompilerOptions(): ts.CompilerOptions {
   return {
     ...parsed.options,
     noEmit: true,
+    // Standalone doc snippets often demonstrate construction (`const kong = new Kong(...)`) without using the binding in the same block.
+    noUnusedLocals: false,
+    noUnusedParameters: false,
   };
 }
 

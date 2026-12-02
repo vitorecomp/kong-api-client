@@ -27,9 +27,9 @@ describe('Kong.deleteAll unit tests', () => {
       .sort();
 
     expect(collectionProps.length).toBeGreaterThan(0);
-    for (let i = 0; i < collectionProps.length; i += 1) {
+    collectionProps.forEach(() => {
       fake.json({ data: [], next: null });
-    }
+    });
 
     const result = await runDeleteAll(resources, { confirm: 'delete-everything' });
     expectTypeOf(result).toEqualTypeOf<DeleteAllResult>();

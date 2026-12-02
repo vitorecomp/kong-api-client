@@ -46,8 +46,8 @@ function splitMarkdownRow(line: string): string[] {
   const cells: string[] = [];
   let current = '';
   for (let i = 0; i < inner.length; i += 1) {
-    const ch = inner[i];
-    if (ch === '\\' && inner[i + 1] === '|') {
+    const ch = inner.charAt(i);
+    if (ch === '\\' && inner.charAt(i + 1) === '|') {
       current += '|';
       i += 1;
       continue;

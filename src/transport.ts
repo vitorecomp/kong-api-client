@@ -33,19 +33,19 @@ export interface RequestOptions {
   /** Request path starting with `'/'`, with path segments already encoded. */
   path: string;
   /** Query string parameters. Entries whose value is `undefined` are omitted. */
-  query?: Record<string, string | number | boolean | undefined>;
+  query?: Record<string, string | number | boolean | undefined> | undefined;
   /** Request body, serialized as JSON when provided. */
   body?: unknown;
   /** Per-request headers. These override client-level headers and defaults. */
   headers?: Record<string, string>;
   /** Optional `AbortSignal` to cancel this request. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /** Per-call options accepted by high-level resource and endpoint methods. */
 export interface CallOptions {
   /** Optional `AbortSignal` to cancel this call. */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /**
@@ -168,7 +168,7 @@ export class Transport {
   private readonly headers: KongOptions['headers'];
   private readonly timeoutMs: number;
   private readonly followRedirects: boolean;
-  private readonly fetchImpl?: typeof globalThis.fetch;
+  private readonly fetchImpl: typeof globalThis.fetch | undefined;
 
   /**
    * Creates a {@link Transport} configured with the given client options.

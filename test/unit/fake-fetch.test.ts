@@ -70,15 +70,17 @@ describe('FakeFetch', () => {
       method: 'POST',
       url: 'http://localhost:8001/services',
     });
-    expect(() => assertFakeFetchesClean([fake])).toThrow(
-      /unexpected request\(s\): POST http:\/\/localhost:8001\/services/,
-    );
+    expect(() => {
+      assertFakeFetchesClean([fake]);
+    }).toThrow(/unexpected request\(s\): POST http:\/\/localhost:8001\/services/);
   });
 
   it('fails cleanliness checks when queued responses remain unconsumed', () => {
     const fake = createFakeFetch({ track: false }).json({ a: 1 }).empty(204);
 
     expect(fake.pendingCount).toBe(2);
-    expect(() => assertFakeFetchesClean([fake])).toThrow(/2 leftover queued response\(s\)/);
+    expect(() => {
+      assertFakeFetchesClean([fake]);
+    }).toThrow(/2 leftover queued response\(s\)/);
   });
 });

@@ -57,7 +57,7 @@ function parseChatRequestBody(raw: string): { model?: string; messages: ChatMess
     }
   }
   return {
-    model: typeof parsed.model === 'string' ? parsed.model : undefined,
+    ...(typeof parsed.model === 'string' ? { model: parsed.model } : {}),
     messages,
   };
 }

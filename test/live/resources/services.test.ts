@@ -20,7 +20,7 @@ describe('services, nested routes, and route service singleton', () => {
         path: '/echo',
         retries: 7,
         connect_timeout: 12_000,
-        tags: tag ? [tag] : undefined,
+        ...(tag ? { tags: [tag] } : {}),
       }),
       getKey: (service) => {
         expect(service.name).toBeTruthy();
@@ -39,7 +39,7 @@ describe('services, nested routes, and route service singleton', () => {
           name: current.name,
           host: 'upstream',
           port: 8080,
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         assertUpserted: (upserted) => {
           expect(upserted.retries).toBe(5);
@@ -66,7 +66,7 @@ describe('services, nested routes, and route service singleton', () => {
           strip_path: false,
           preserve_host: true,
           regex_priority: 10,
-          tags: tag ? [tag] : undefined,
+          ...(tag ? { tags: [tag] } : {}),
         }),
         getKey: (route) => {
           expect(route.name).toBeTruthy();
@@ -85,7 +85,7 @@ describe('services, nested routes, and route service singleton', () => {
             name: current.name,
             paths: current.paths,
             protocols: ['http', 'https'],
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           }),
           assertUpserted: (upserted) => {
             expect(upserted.strip_path).toBe(true);
@@ -167,7 +167,7 @@ describe('services, nested routes, and route service singleton', () => {
             instance_name: unique(`svc-${name}`),
             enabled: false,
             protocols: ['http'],
-            tags: tag ? [tag] : undefined,
+            ...(tag ? { tags: [tag] } : {}),
           };
         },
         getKey: (plugin) => {

@@ -14,7 +14,7 @@ function expandIpv6(address: string): string | undefined {
     if (octets.length !== 4) {
       return undefined;
     }
-    const nums: number[] = [];
+    let ipv4 = 0;
     for (const part of octets) {
       if (!OCTET_RE.test(part)) {
         return undefined;
@@ -23,10 +23,10 @@ function expandIpv6(address: string): string | undefined {
       if (n > 255) {
         return undefined;
       }
-      nums.push(n);
+      ipv4 = ipv4 * 256 + n;
     }
-    const hi = ((nums[0]! << 8) | nums[1]!).toString(16);
-    const lo = ((nums[2]! << 8) | nums[3]!).toString(16);
+    const hi = ((ipv4 >>> 16) & 0xffff).toString(16);
+    const lo = (ipv4 & 0xffff).toString(16);
     working = `${working.slice(0, lastColon + 1)}${hi}:${lo}`;
   }
 
@@ -37,8 +37,10 @@ function expandIpv6(address: string): string | undefined {
 
   let groups: string[];
   if (halves.length === 2) {
-    const left = halves[0] === '' ? [] : halves[0]!.split(':');
-    const right = halves[1] === '' ? [] : halves[1]!.split(':');
+    const leftHalf = halves[0];
+    const rightHalf = halves[1];
+    const left = leftHalf ? leftHalf.split(':') : [];
+    const right = rightHalf ? rightHalf.split(':') : [];
     const missing = 8 - (left.length + right.length);
     if (missing < 1) {
       return undefined;

@@ -39,7 +39,7 @@ function setEnv(overrides: Partial<Record<(typeof MANAGED_ENV_KEYS)[number], str
     }
     const next = overrides[key];
     if (next === undefined) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       process.env[key] = next;
     }
@@ -49,7 +49,7 @@ function setEnv(overrides: Partial<Record<(typeof MANAGED_ENV_KEYS)[number], str
 afterEach(() => {
   for (const [key, value] of savedEnv.entries()) {
     if (value === undefined) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       process.env[key] = value;
     }
@@ -157,7 +157,9 @@ describe('live harness guards (vitest projects and loopback Admin URL)', () => {
 
   it('rejects malformed URLs in assertSafeLiveAdminUrl without echoing secrets', () => {
     setEnv({});
-    expect(() => assertSafeLiveAdminUrl('not-a-url')).toThrow(/not a valid URL/);
+    expect(() => {
+      assertSafeLiveAdminUrl('not-a-url');
+    }).toThrow(/not a valid URL/);
   });
 });
 
@@ -382,14 +384,20 @@ describe('CRUD test helpers (PUT identity assertion and cleanup error handling)'
 
     await expect(
       exerciseSingleton(singleton)({
-        assertInitial: (entity) => expect(entity.name).toBe('init'),
+        assertInitial: (entity) => {
+          expect(entity.name).toBe('init');
+        },
         update: {
           patch: { name: 'patched' },
-          assertUpdated: (updated) => expect(updated.name).toBe('patched'),
+          assertUpdated: (updated) => {
+            expect(updated.name).toBe('patched');
+          },
         },
         upsert: {
           makeInput: (entity) => ({ name: entity.name }),
-          assertUpserted: (upserted) => expect(upserted.tags).toBeNull(),
+          assertUpserted: (upserted) => {
+            expect(upserted.tags).toBeNull();
+          },
         },
       }),
     ).rejects.toThrow(/single-1/);

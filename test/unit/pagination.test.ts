@@ -55,7 +55,7 @@ describe('toListQuery', () => {
 describe('paginate and collectAll', () => {
   it('follows offset until absent and passes size and tags on every page', async () => {
     const seenParams: ListParams[] = [];
-    const pages: Page<{ id: string }>[] = [
+    const pages: Array<Page<{ id: string }>> = [
       { data: [{ id: '1' }, { id: '2' }], offset: 'tok-1', next: '/items?offset=tok-1' },
       { data: [], offset: 'tok-2', next: '/items?offset=tok-2' },
       { data: [{ id: '3' }], next: null },

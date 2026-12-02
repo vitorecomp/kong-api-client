@@ -17,7 +17,7 @@ export interface TagListParams {
   /** Maximum number of tag entries to return per page. */
   size?: number;
   /** Opaque pagination cursor from a previous page's `offset`. */
-  offset?: string;
+  offset?: string | undefined;
 }
 
 function buildTagQuery(
