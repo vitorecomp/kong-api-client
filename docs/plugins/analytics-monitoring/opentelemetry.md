@@ -10,7 +10,10 @@ category: Analytics & Monitoring
 - **Kong documentation:** [https://developer.konghq.com/plugins/opentelemetry/](https://developer.konghq.com/plugins/opentelemetry/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`, `consumer`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https` (Kong Gateway 3.14 also: `tcp`, `tls`, `tls_passthrough`, `udp`, `ws`, `wss`)
+
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema. Fields that exist only on Kong Gateway 3.14 are recorded as structure only, and some Kong 3.9 fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/opentelemetry/) for full details.
 
 ## Example
 
@@ -73,3 +76,9 @@ await kong.plugins.enable('opentelemetry', {
 | `sampling_strategy`                      | `'parent_drop_probability_fallback' \| 'parent_probability_fallback'`                                                    | No       | `'parent_drop_probability_fallback'` | Kong Gateway 3.14 only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `endpoint`                               | `string`                                                                                                                 | No       | —                                    | A string representing a URL, such as https://example.com/path/to/resource?q=search. Deprecated: OpenTelemetry: config.endpoint is deprecated, please use config.traces_endpoint instead                                                                                                                                                                                                                                                                                                                 |
 | `access_logs_endpoint`                   | `string`                                                                                                                 | No       | —                                    | Kong Gateway 3.14 only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- At least one of `logs_endpoint` or `traces_endpoint` must be set.

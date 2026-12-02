@@ -12,6 +12,9 @@ category: Serverless
 - **Scopes:** `global`, `service`, `route`, `consumer`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema. Fields that exist only on Kong Gateway 3.14 are recorded as structure only, and some Kong 3.9 fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/aws-lambda/) for full details.
+
 ## Example
 
 ```ts
@@ -62,3 +65,10 @@ await kong.plugins.enable('aws-lambda', {
 | `unhandled_status`                      | `number`                                   | No       | —                   | The response status code to use (instead of the default 200, 202, or 204) in the case of an Unhandled Function Error.                                                                                                                 |
 | `awsgateway_compatible_payload_version` | `'1.0' \| '2.0'`                           | No       | `'1.0'`             | Kong Gateway 3.14 only.                                                                                                                                                                                                               |
 | `ssl_verify`                            | `boolean`                                  | No       | `true`              | Kong Gateway 3.14 only.                                                                                                                                                                                                               |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- Kong runs an additional validation on `proxy_url`.
+- `aws_key` and `aws_secret` must be set together when any of them is set.

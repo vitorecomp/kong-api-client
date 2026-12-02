@@ -10,7 +10,10 @@ category: Logging
 - **Kong documentation:** [https://developer.konghq.com/plugins/tcp-log/](https://developer.konghq.com/plugins/tcp-log/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`, `consumer`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp` (Kong Gateway 3.14 also: `ws`, `wss`)
+
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema; fields that exist only on Kong Gateway 3.14 are recorded as structure only. See [Kong's plugin documentation](https://developer.konghq.com/plugins/tcp-log/) for full details.
 
 ## Example
 

@@ -133,8 +133,9 @@ describe('live plugin round trip for all 45 plugins', () => {
       if (!isPlainObject(updated.config)) {
         expect.fail(`expected updated config object for ${name}`);
       }
+      const updatedConfig: Record<string, unknown> = updated.config;
       assertSubsetMatches(
-        updated.config[fixture.update.field],
+        updatedConfig[fixture.update.field],
         fixture.update.value,
         `config.${fixture.update.field}`,
         setPaths,
@@ -145,7 +146,7 @@ describe('live plugin round trip for all 45 plugins', () => {
         if (key === fixture.update.field) {
           continue;
         }
-        assertSubsetMatches(updated.config[key], expectedVal, `config.${key}`, setPaths);
+        assertSubsetMatches(updatedConfig[key], expectedVal, `config.${key}`, setPaths);
       }
 
       await collection.delete(created.id);

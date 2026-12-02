@@ -121,10 +121,19 @@ describe('recorded schemas and generated plugins contract', () => {
       expect(info.targets).toContain('kong-3.9');
       expect(info.scopes.length).toBeGreaterThan(0);
       expect(info.protocols.length).toBeGreaterThan(0);
+      expect(Object.keys(info.protocolsByTarget).sort()).toEqual([...info.targets].sort());
+      for (const target of info.targets) {
+        for (const p of info.protocols) {
+          expect(info.protocolsByTarget[target]).toContain(p);
+        }
+      }
 
       const ifaceName = pluginConfigInterfaceName(pluginName);
       expect(generatedPluginsSource).toContain(`export interface ${ifaceName}`);
     }
+    expect(generatedPluginsSource).toContain('export interface ReturnedPluginConfigs');
+    expect(generatedPluginsSource).toContain('export type RequiredConfigPluginName');
+    expect(generatedPluginsSource).toContain('export type ReturnedConfigOf<');
   });
 
   it('keeps kong-gateway-3.14 restricted to the exact 45 plugins and 21 entities of kong-3.9', () => {

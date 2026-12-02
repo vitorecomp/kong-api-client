@@ -12,6 +12,9 @@ category: AI
 - **Scopes:** `global`, `service`, `route`, `consumer`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema. Fields that exist only on Kong Gateway 3.14 are recorded as structure only, and some Kong 3.9 fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/ai-response-transformer/) for full details.
+
 ## Example
 
 ```ts
@@ -128,3 +131,23 @@ await kong.plugins.enable('ai-response-transformer', {
 | `parse_llm_response_json_instructions`                    | `boolean`                                                                                                                                                                                                                                                                                                                                                                             | No       | `false`                                        | Set true to read specific response format from the LLM, and accordingly set the status code / body / headers that proxy back to the client. You need to engineer your LLM prompt to return the correct format, see plugin docs 'Overview' page for usage instructions.                                                                                                                                                                                                            |
 | `prompt`                                                  | `string`                                                                                                                                                                                                                                                                                                                                                                              | Yes      | —                                              | Use this prompt to tune the LLM system/assistant message for the returning proxy response (from the upstream), adn what response format you are expecting.                                                                                                                                                                                                                                                                                                                        |
 | `transformation_extract_pattern`                          | `string`                                                                                                                                                                                                                                                                                                                                                                              | No       | —                                              | Defines the regular expression that must match to indicate a successful AI transformation at the response phase. The first match will be set as the returning body. If the AI service's response doesn't match this pattern, a failure is returned to the client.                                                                                                                                                                                                                 |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `llm.route_type` is not `'llm/v1/chat'`, `llm.route_type` must equal `'llm/v1/chat'`.
+- `http_proxy_host` and `http_proxy_port` must be set together when any of them is set.
+- `https_proxy_host` and `https_proxy_port` must be set together when any of them is set.
+- When `llm.model.provider` is one of `'bedrock'` or `'gemini'`, `llm.auth.allow_override` must equal `false`.
+- When `llm.model.provider` equals `'anthropic'`, `llm.model.options.anthropic_version` must be set.
+- When `llm.model.provider` equals `'azure'`, `llm.model.options.azure_api_version` must be set.
+- When `llm.model.provider` equals `'azure'`, `llm.model.options.azure_deployment_id` must be set.
+- When `llm.model.provider` equals `'azure'`, `llm.model.options.azure_instance` must be set.
+- When `llm.model.provider` equals `'llama2'`, `llm.model.options.llama2_format` must be set.
+- When `llm.model.provider` equals `'llama2'`, `llm.model.options.upstream_url` must be set.
+- When `llm.model.provider` equals `'mistral'`, `llm.model.options.mistral_format` must be set.
+- Kong runs an additional validation on `llm.logging`, `llm.model`, and `llm.route_type`.
+- `llm.auth.header_name` and `llm.auth.header_value` must be set together when any of them is set.
+- `llm.auth.param_location`, `llm.auth.param_name`, and `llm.auth.param_value` must all be set together when any of them is set.
+- `llm.model.options.gemini.api_endpoint`, `llm.model.options.gemini.location_id`, and `llm.model.options.gemini.project_id` must all be set together when any of them is set.

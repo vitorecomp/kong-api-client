@@ -10,7 +10,10 @@ category: Traffic Control
 - **Kong documentation:** [https://developer.konghq.com/plugins/proxy-cache/](https://developer.konghq.com/plugins/proxy-cache/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`, `consumer`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp` (Kong Gateway 3.14 also: `ws`, `wss`)
+
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema, where some fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/proxy-cache/) for full details.
 
 ## Example
 
@@ -45,3 +48,9 @@ await kong.plugins.enable('proxy-cache', {
 | `strategy`                        | `'memory'`                                             | Yes      | —                                   | The backing data store in which to hold cache entities.                                                                                                                                          |
 | `vary_headers`                    | `Array<string>`                                        | No       | —                                   | Relevant headers considered for the cache key. If undefined, none of the headers are taken into consideration.                                                                                   |
 | `vary_query_params`               | `Array<string>`                                        | No       | —                                   | Relevant query parameters considered for the cache key. If undefined, all params are taken into consideration.                                                                                   |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- Kong runs an additional validation on `config`.

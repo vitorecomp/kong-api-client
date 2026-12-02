@@ -2,13 +2,37 @@
   "entity_checks": [
     {
       "at_least_one_of": [
-        "config.second",
-        "config.minute",
-        "config.hour",
         "config.day",
+        "config.hour",
+        "config.minute",
         "config.month",
+        "config.second",
         "config.year"
       ]
+    },
+    {
+      "conditional": {
+        "if_field": "config.limit_by",
+        "if_match": {
+          "eq": "header"
+        },
+        "then_field": "config.header_name",
+        "then_match": {
+          "required": true
+        }
+      }
+    },
+    {
+      "conditional": {
+        "if_field": "config.limit_by",
+        "if_match": {
+          "eq": "path"
+        },
+        "then_field": "config.path",
+        "then_match": {
+          "required": true
+        }
+      }
     },
     {
       "conditional": {
@@ -41,30 +65,6 @@
           "eq": "redis"
         },
         "then_field": "config.redis.timeout",
-        "then_match": {
-          "required": true
-        }
-      }
-    },
-    {
-      "conditional": {
-        "if_field": "config.limit_by",
-        "if_match": {
-          "eq": "header"
-        },
-        "then_field": "config.header_name",
-        "then_match": {
-          "required": true
-        }
-      }
-    },
-    {
-      "conditional": {
-        "if_field": "config.limit_by",
-        "if_match": {
-          "eq": "path"
-        },
-        "then_field": "config.path",
         "then_match": {
           "required": true
         }

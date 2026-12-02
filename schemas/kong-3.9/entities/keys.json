@@ -1,12 +1,6 @@
 {
   "entity_checks": [
     {
-      "mutually_exclusive": [
-        "jwk",
-        "pem"
-      ]
-    },
-    {
       "at_least_one_of": [
         "jwk",
         "pem"
@@ -16,10 +10,16 @@
       "custom_entity_check": {
         "field_sources": [
           "jwk",
-          "pem",
-          "kid"
+          "kid",
+          "pem"
         ]
       }
+    },
+    {
+      "mutually_exclusive": [
+        "jwk",
+        "pem"
+      ]
     }
   ],
   "fields": [

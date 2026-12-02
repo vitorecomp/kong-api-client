@@ -39,3 +39,9 @@ await kong.plugins.enable('jwt', {
 | `run_on_preflight`   | `boolean`               | No       | `true`              | A boolean value that indicates whether the plugin should run (and try to authenticate) on OPTIONS preflight requests. If set to false, then OPTIONS requests will always be allowed.     |
 | `secret_is_base64`   | `boolean`               | No       | `false`             | If true, the plugin assumes the credential’s secret to be base64 encoded. You will need to create a base64-encoded secret for your Consumer, and sign your JWT with the original secret. |
 | `uri_param_names`    | `Array<string>`         | No       | `["jwt"]`           | A list of querystring parameters that Kong will inspect to retrieve JWTs.                                                                                                                |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `maximum_expiration` is greater than `0`, `claims_to_verify` must contain `'exp'`.

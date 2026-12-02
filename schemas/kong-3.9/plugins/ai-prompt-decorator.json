@@ -2,8 +2,8 @@
   "entity_checks": [
     {
       "at_least_one_of": [
-        "config.prompts.prepend",
-        "config.prompts.append"
+        "config.prompts.append",
+        "config.prompts.prepend"
       ]
     }
   ],

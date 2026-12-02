@@ -119,11 +119,11 @@
                 "entity_checks": [
                   {
                     "at_least_one_of": [
-                      "second",
-                      "minute",
-                      "hour",
                       "day",
+                      "hour",
+                      "minute",
                       "month",
+                      "second",
                       "year"
                     ]
                   }

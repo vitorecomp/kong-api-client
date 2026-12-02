@@ -1,17 +1,17 @@
 {
   "entity_checks": [
     {
-      "mutually_required": [
-        "config.aws_key",
-        "config.aws_secret"
-      ]
-    },
-    {
       "custom_entity_check": {
         "field_sources": [
           "config.proxy_url"
         ]
       }
+    },
+    {
+      "mutually_required": [
+        "config.aws_key",
+        "config.aws_secret"
+      ]
     }
   ],
   "fields": [

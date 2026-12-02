@@ -12,6 +12,9 @@ category: Traffic Control
 - **Scopes:** `global`, `service`, `route`, `consumer`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema; fields that exist only on Kong Gateway 3.14 are recorded as structure only. See [Kong's plugin documentation](https://developer.konghq.com/plugins/rate-limiting/) for full details.
+
 ## Example
 
 ```ts
@@ -76,3 +79,14 @@ await kong.plugins.enable('rate-limiting', {
 | `redis_ssl_verify`                                    | `boolean`                                                                                   | No       | —                                            | Deprecated: rate-limiting: config.redis_ssl_verify is deprecated, please use config.redis.ssl_verify instead                                                                                                                                                                                                             |
 | `redis_timeout`                                       | `number`                                                                                    | No       | —                                            | Deprecated: rate-limiting: config.redis_timeout is deprecated, please use config.redis.timeout instead                                                                                                                                                                                                                   |
 | `redis_username`                                      | `string`                                                                                    | No       | —                                            | Deprecated: rate-limiting: config.redis_username is deprecated, please use config.redis.username instead                                                                                                                                                                                                                 |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- At least one of `day`, `hour`, `minute`, `month`, `second`, or `year` must be set.
+- When `limit_by` equals `'header'`, `header_name` is required.
+- When `limit_by` equals `'path'`, `path` is required.
+- When `policy` equals `'redis'`, `redis.host` is required.
+- When `policy` equals `'redis'`, `redis.port` is required.
+- When `policy` equals `'redis'`, `redis.timeout` is required.

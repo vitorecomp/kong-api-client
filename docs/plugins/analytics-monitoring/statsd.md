@@ -10,7 +10,10 @@ category: Analytics & Monitoring
 - **Kong documentation:** [https://developer.konghq.com/plugins/statsd/](https://developer.konghq.com/plugins/statsd/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`, `consumer`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp` (Kong Gateway 3.14 also: `ws`, `wss`)
+
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema, where some fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/statsd/) for full details.
 
 ## Example
 
@@ -59,3 +62,9 @@ await kong.plugins.enable('statsd', {
 | `udp_packet_size`                | `number`                                                                                                                                                                                                                                                                                                                                                  | No       | `0`                                                             | —                                                                                                                              |
 | `use_tcp`                        | `boolean`                                                                                                                                                                                                                                                                                                                                                 | No       | `false`                                                         | —                                                                                                                              |
 | `workspace_identifier_default`   | `'workspace_id' \| 'workspace_name'`                                                                                                                                                                                                                                                                                                                      | No       | `'workspace_id'`                                                | —                                                                                                                              |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `metrics[].stat_type` is one of `'counter'` or `'gauge'`, `metrics[].sample_rate` is required.

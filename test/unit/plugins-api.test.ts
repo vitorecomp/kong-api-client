@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { KongError } from '../../src/errors.js';
 import type { Plugin } from '../../src/generated/entities.js';
-import type { HttpLogConfig } from '../../src/generated/plugins.js';
+import type { ReturnedConfigOf } from '../../src/generated/plugins.js';
 import { PluginsResource } from '../../src/generated/resources.js';
-import { PluginsApi } from '../../src/plugins.js';
+import { PluginsApi, type EnableOptions } from '../../src/plugins.js';
 import type { KongSchema } from '../../src/special/schemas.js';
 import { Transport } from '../../src/transport.js';
 import { captureHttpError } from '../support/errors.js';
@@ -264,7 +264,7 @@ describe('PluginsApi', () => {
     });
 
     expectTypeOf(plugin).toEqualTypeOf<Plugin<'http-log'>>();
-    expectTypeOf(plugin.config).toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf(plugin.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
     expect(fake.requests[0]).toMatchObject({
       method: 'PUT',
       url: 'http://localhost:8001/plugins/custom.log_1~prod',
@@ -743,7 +743,7 @@ describe('PluginsApi', () => {
       config: { http_endpoint: 'https://x' },
     });
     expectTypeOf(known).toEqualTypeOf<Plugin<'http-log'>>();
-    expectTypeOf(known.config).toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf(known.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
 
     const custom = await plugins.enable('my-custom-plugin', {
       config: { anything: 1, nested: { ok: true } },
@@ -752,10 +752,28 @@ describe('PluginsApi', () => {
     expectTypeOf(custom.config).toEqualTypeOf<Record<string, unknown>>();
 
     const typeErrors = async () => {
+      // @ts-expect-error options with config is required for http-log
+      await plugins.enable('http-log');
+      await plugins.enable(
+        'http-log',
+        // @ts-expect-error config is required inside EnableOptions<'http-log'>
+        {
+          on: { service: 'svc' },
+        },
+      );
+      // @ts-expect-error config is required in EnableOptions<'http-log'>
+      const missingEnableConfig: EnableOptions<'http-log'> = {};
+      const optionalCors: EnableOptions<'cors'> = {};
+      await plugins.enable('cors');
+      await plugins.enable('cors', optionalCors);
+      await plugins.enable('my-custom-plugin');
+      const dynamicName: string = 'http-log';
+      await plugins.enable(dynamicName);
       await plugins.enable('http-log', {
         // @ts-expect-error unknown field on a known plugin
         config: { http_endpoint: 'https://x', nope: true },
       });
+      return missingEnableConfig;
     };
     expect(typeof typeErrors).toBe('function');
   });

@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { KongError } from '../../src/errors.js';
 import type { Plugin } from '../../src/generated/entities.js';
-import type { ConfigOf, HttpLogConfig } from '../../src/generated/plugins.js';
+import type { ConfigOf, ReturnedConfigOf } from '../../src/generated/plugins.js';
 import { PluginCollection } from '../../src/plugin-collection.js';
 import type { Patch } from '../../src/resource.js';
 import { Transport } from '../../src/transport.js';
@@ -33,7 +33,7 @@ describe('PluginCollection', () => {
     );
 
     expectTypeOf(p).toEqualTypeOf<Plugin<'http-log'>>();
-    expectTypeOf(p.config).toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf(p.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
     expect(p.id).toBe('p-1');
     expect(p.config.http_endpoint).toBe('https://x');
 
@@ -74,7 +74,7 @@ describe('PluginCollection', () => {
     );
 
     expectTypeOf(p).toEqualTypeOf<Plugin<'http-log'>>();
-    expectTypeOf(p.config).toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf(p.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
     expect(fake.requests[0]).toMatchObject({
       method: 'PUT',
       url: 'http://localhost:8001/plugins/team%2Flog-1',
@@ -96,7 +96,7 @@ describe('PluginCollection', () => {
       { signal: controller.signal },
     );
     expectTypeOf(typed).toEqualTypeOf<Plugin<'http-log'>>();
-    expectTypeOf(typed.config).toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf(typed.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
 
     const untyped = await plugins.update('p-4', { enabled: false });
     expectTypeOf(untyped).toEqualTypeOf<Plugin<string>>();
@@ -110,7 +110,7 @@ describe('PluginCollection', () => {
       config: { timeout: 5000 },
     });
     expectTypeOf(partialConfig).toEqualTypeOf<Plugin<'http-log'>>();
-    expectTypeOf(partialConfig.config).toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf(partialConfig.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
 
     expect(fake.requests).toHaveLength(3);
     expect(fake.requests[0]).toMatchObject({
@@ -252,7 +252,17 @@ describe('PluginCollection', () => {
         },
       });
 
+      // Required-config plugins require config on create/upsert, while optional-config plugins allow omitting it
+      // @ts-expect-error config is required for http-log
+      await plugins.create({ name: 'http-log' });
+      // @ts-expect-error config is required for http-log
+      await plugins.upsert('k', { name: 'http-log' });
+      await plugins.create({ name: 'cors' });
+      await plugins.create({ name: 'my-custom-plugin' });
+
       // Null stays allowed where the input type allows it, and rejected where it does not
+      await plugins.update<'cors'>('k', { config: null });
+      // @ts-expect-error config cannot be null on http-log
       await plugins.update<'http-log'>('k', { config: null });
       await plugins.update<'http-log'>('k', { config: { queue: null, headers: null } });
       await plugins.update<'http-log'>('k', { config: { queue: { max_coalescing_delay: null } } });

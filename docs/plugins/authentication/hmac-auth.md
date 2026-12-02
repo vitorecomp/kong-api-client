@@ -10,7 +10,7 @@ category: Authentication
 - **Kong documentation:** [https://developer.konghq.com/plugins/hmac-auth/](https://developer.konghq.com/plugins/hmac-auth/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https` (Kong Gateway 3.14 also: `ws`, `wss`)
 
 ## Example
 

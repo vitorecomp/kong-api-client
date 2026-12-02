@@ -12,6 +12,9 @@ category: AI
 - **Scopes:** `global`, `service`, `route`, `consumer`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema; fields that exist only on Kong Gateway 3.14 are recorded as structure only. See [Kong's plugin documentation](https://developer.konghq.com/plugins/ai-prompt-guard/) for full details.
+
 ## Example
 
 ```ts
@@ -39,3 +42,10 @@ await kong.plugins.enable('ai-prompt-guard', {
 | `match_all_roles`                | `boolean`                                                                                                                                                | No       | `false`                                        | If true, will match all roles in addition to 'user' role in conversation history.                                         |
 | `max_request_body_size`          | `number`                                                                                                                                                 | No       | Kong 3.9: `8192`; Kong Gateway 3.14: `1048576` | max allowed body size allowed to be introspected                                                                          |
 | `genai_category`                 | `'audio/speech' \| 'audio/transcription' \| 'image/generation' \| 'realtime/generation' \| 'text/embeddings' \| 'text/generation' \| 'video/generation'` | No       | `'text/generation'`                            | Kong Gateway 3.14 only.                                                                                                   |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- At least one of `allow_patterns` or `deny_patterns` must be set.
+- When `match_all_roles` equals `true`, `allow_all_conversation_history` must equal `false`.

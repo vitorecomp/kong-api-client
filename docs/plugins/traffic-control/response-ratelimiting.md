@@ -12,6 +12,9 @@ category: Traffic Control
 - **Scopes:** `global`, `service`, `route`, `consumer`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema. Fields that exist only on Kong Gateway 3.14 are recorded as structure only, and some Kong 3.9 fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/response-ratelimiting/) for full details.
+
 ## Example
 
 ```ts
@@ -74,3 +77,12 @@ await kong.plugins.enable('response-ratelimiting', {
 | `redis_ssl_verify`                                    | `boolean`                            | No       | —                                            | Deprecated: response-ratelimiting: config.redis_ssl_verify is deprecated, please use config.redis.ssl_verify instead                                                                                                                                                                                                   |
 | `redis_timeout`                                       | `number`                             | No       | —                                            | Deprecated: response-ratelimiting: config.redis_timeout is deprecated, please use config.redis.timeout instead                                                                                                                                                                                                         |
 | `redis_username`                                      | `string`                             | No       | —                                            | Deprecated: response-ratelimiting: config.redis_username is deprecated, please use config.redis.username instead                                                                                                                                                                                                       |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `policy` equals `'redis'`, `redis.host` is required.
+- When `policy` equals `'redis'`, `redis.port` is required.
+- When `policy` equals `'redis'`, `redis.timeout` is required.
+- At least one of `limits.*.day`, `limits.*.hour`, `limits.*.minute`, `limits.*.month`, `limits.*.second`, or `limits.*.year` must be set.

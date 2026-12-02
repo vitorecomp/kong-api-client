@@ -1,6 +1,6 @@
 import { KongHttpError } from './errors.js';
 import type { Plugin, PluginInput } from './generated/entities.js';
-import type { ConfigOf } from './generated/plugins.js';
+import type { ConfigOf, RequiredConfigPluginName } from './generated/plugins.js';
 import { PluginsResource } from './generated/resources.js';
 import { PluginCollection } from './plugin-collection.js';
 import type { KongSchema } from './special/schemas.js';
@@ -34,11 +34,9 @@ export interface PluginScopeIds {
 }
 
 /** Options accepted by {@link PluginsApi.enable}. */
-export interface EnableOptions<N extends string> extends CallOptions {
+export type EnableOptions<N extends string = string> = CallOptions & {
   /** Scope to attach the plugin to. Omit for a global plugin. */
   on?: PluginScope;
-  /** Plugin configuration, typed from the plugin name when known. */
-  config?: ConfigOf<N>;
   /** Explicit Kong `instance_name`. Defaults to a name derived from the plugin name and scope. */
   instanceName?: string;
   /** Whether the plugin is enabled. */
@@ -47,7 +45,20 @@ export interface EnableOptions<N extends string> extends CallOptions {
   protocols?: NonNullable<PluginInput['protocols']>;
   /** Tags attached to the plugin entity. */
   tags?: string[];
-}
+} & ([N] extends [never]
+    ? {
+        /** Plugin configuration, typed from the plugin name when known. */
+        config?: ConfigOf<N>;
+      }
+    : [N] extends [RequiredConfigPluginName]
+      ? {
+          /** Plugin configuration, typed from the plugin name. */
+          config: ConfigOf<N>;
+        }
+      : {
+          /** Plugin configuration, typed from the plugin name when known. */
+          config?: ConfigOf<N>;
+        });
 
 function encodeInstanceNamePart(part: string): string {
   // Kong's utf8_name validator accepts ASCII [A-Za-z0-9._~-] and non-ASCII UTF-8 bytes.
@@ -163,10 +174,18 @@ export class PluginsApi extends PluginsResource {
    * Creates the plugin, or updates it when it already exists (`PUT /plugins/{instanceName}`).
    * If a plugin with the same name and scope already exists without that instance name,
    * adopts and replaces it via `PUT /plugins/{id}`. Safe to call repeatedly.
+   * Plugins whose configuration has required fields without defaults require `options.config`.
    */
-  async enable<const N extends string>(name: N, options?: EnableOptions<N>): Promise<Plugin<N>> {
+  async enable<const N extends string>(
+    name: N,
+    ...[options]: [N] extends [never]
+      ? [options?: EnableOptions<N>]
+      : [N] extends [RequiredConfigPluginName]
+        ? [options: EnableOptions<N>]
+        : [options?: EnableOptions<N>]
+  ): Promise<Plugin<N>> {
     const instanceName = options?.instanceName ?? deriveInstanceName(name, options?.on);
-    const input: PluginInput<N> = {
+    const input: Omit<PluginInput, 'config'> & { config?: unknown } = {
       name,
       instance_name: instanceName,
     };
@@ -196,7 +215,7 @@ export class PluginsApi extends PluginsResource {
     const callOptions = options?.signal ? { signal: options.signal } : undefined;
 
     try {
-      return await this.upsert(instanceName, input, callOptions);
+      return await this.putPlugin<N>(instanceName, input, callOptions);
     } catch (error) {
       if (
         !(error instanceof KongHttpError) ||
@@ -216,7 +235,7 @@ export class PluginsApi extends PluginsResource {
         throw error;
       }
 
-      return this.upsert(existing.id, input, callOptions);
+      return this.putPlugin<N>(existing.id, input, callOptions);
     }
   }
 

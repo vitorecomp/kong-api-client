@@ -4,22 +4,6 @@
       "conditional": {
         "if_field": "config.llm_format",
         "if_match": {
-          "one_of": [
-            "bedrock",
-            "gemini"
-          ]
-        },
-        "then_err": "native provider options in llm_format can only be used with the 'llm/v1/chat' route_type",
-        "then_field": "config.route_type",
-        "then_match": {
-          "eq": "llm/v1/chat"
-        }
-      }
-    },
-    {
-      "conditional": {
-        "if_field": "config.llm_format",
-        "if_match": {
           "eq": "bedrock"
         },
         "then_err": "native llm_format 'bedrock' can only be used with the 'bedrock' model.provider",
@@ -39,6 +23,22 @@
         "then_field": "config.model.provider",
         "then_match": {
           "eq": "gemini"
+        }
+      }
+    },
+    {
+      "conditional": {
+        "if_field": "config.llm_format",
+        "if_match": {
+          "one_of": [
+            "bedrock",
+            "gemini"
+          ]
+        },
+        "then_err": "native provider options in llm_format can only be used with the 'llm/v1/chat' route_type",
+        "then_field": "config.route_type",
+        "then_match": {
+          "eq": "llm/v1/chat"
         }
       }
     }
@@ -86,47 +86,6 @@
             }
           },
           {
-            "mutually_required": [
-              "auth.header_name",
-              "auth.header_value"
-            ]
-          },
-          {
-            "mutually_required": [
-              "auth.param_name",
-              "auth.param_value",
-              "auth.param_location"
-            ]
-          },
-          {
-            "conditional_at_least_one_of": {
-              "if_field": "model.provider",
-              "if_match": {
-                "one_of": [
-                  "llama2"
-                ]
-              },
-              "then_at_least_one_of": [
-                "model.options.llama2_format"
-              ],
-              "then_err": "must set %s for llama2 provider"
-            }
-          },
-          {
-            "conditional_at_least_one_of": {
-              "if_field": "model.provider",
-              "if_match": {
-                "one_of": [
-                  "mistral"
-                ]
-              },
-              "then_at_least_one_of": [
-                "model.options.mistral_format"
-              ],
-              "then_err": "must set %s for mistral provider"
-            }
-          },
-          {
             "conditional_at_least_one_of": {
               "if_field": "model.provider",
               "if_match": {
@@ -138,20 +97,6 @@
                 "model.options.anthropic_version"
               ],
               "then_err": "must set %s for anthropic provider"
-            }
-          },
-          {
-            "conditional_at_least_one_of": {
-              "if_field": "model.provider",
-              "if_match": {
-                "one_of": [
-                  "azure"
-                ]
-              },
-              "then_at_least_one_of": [
-                "model.options.azure_instance"
-              ],
-              "then_err": "must set %s for azure provider"
             }
           },
           {
@@ -187,6 +132,34 @@
               "if_field": "model.provider",
               "if_match": {
                 "one_of": [
+                  "azure"
+                ]
+              },
+              "then_at_least_one_of": [
+                "model.options.azure_instance"
+              ],
+              "then_err": "must set %s for azure provider"
+            }
+          },
+          {
+            "conditional_at_least_one_of": {
+              "if_field": "model.provider",
+              "if_match": {
+                "one_of": [
+                  "llama2"
+                ]
+              },
+              "then_at_least_one_of": [
+                "model.options.llama2_format"
+              ],
+              "then_err": "must set %s for llama2 provider"
+            }
+          },
+          {
+            "conditional_at_least_one_of": {
+              "if_field": "model.provider",
+              "if_match": {
+                "one_of": [
                   "llama2"
                 ]
               },
@@ -197,13 +170,40 @@
             }
           },
           {
+            "conditional_at_least_one_of": {
+              "if_field": "model.provider",
+              "if_match": {
+                "one_of": [
+                  "mistral"
+                ]
+              },
+              "then_at_least_one_of": [
+                "model.options.mistral_format"
+              ],
+              "then_err": "must set %s for mistral provider"
+            }
+          },
+          {
             "custom_entity_check": {
               "field_sources": [
-                "route_type",
+                "logging",
                 "model",
-                "logging"
+                "route_type"
               ]
             }
+          },
+          {
+            "mutually_required": [
+              "auth.header_name",
+              "auth.header_value"
+            ]
+          },
+          {
+            "mutually_required": [
+              "auth.param_location",
+              "auth.param_name",
+              "auth.param_value"
+            ]
           }
         ],
         "fields": [
@@ -411,8 +411,8 @@
                             {
                               "mutually_required": [
                                 "api_endpoint",
-                                "project_id",
-                                "location_id"
+                                "location_id",
+                                "project_id"
                               ]
                             }
                           ],

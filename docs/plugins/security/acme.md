@@ -12,6 +12,9 @@ category: Security
 - **Scopes:** `global`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema. Fields that exist only on Kong Gateway 3.14 are recorded as structure only, and some Kong 3.9 fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/acme/) for full details.
+
 ## Example
 
 ```ts
@@ -104,3 +107,12 @@ await kong.plugins.enable('acme', {
 | `storage_config.vault.tls_verify`                                    | `boolean`                                           | No       | `true`                                             | Turn on TLS verification.                                                                                                                                                                                                                                                                                                                          |
 | `storage_config.vault.token`                                         | `string`                                            | No       | —                                                  | Consul ACL token.                                                                                                                                                                                                                                                                                                                                  |
 | `tos_accepted`                                                       | `boolean`                                           | No       | `false`                                            | If you are using Let's Encrypt, you must set this to `true` to agree the terms of service.                                                                                                                                                                                                                                                         |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `api_uri` is one of `'https://acme-staging-v02.api.letsencrypt.org'` or `'https://acme-v02.api.letsencrypt.org'`, `tos_accepted` must equal `true`.
+- When `storage` equals `'redis'`, `storage_config.redis.host` is required.
+- When `storage` equals `'redis'`, `storage_config.redis.port` is required.
+- Kong runs an additional validation on `storage`.

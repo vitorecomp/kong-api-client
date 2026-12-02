@@ -12,6 +12,9 @@ category: Security
 - **Scopes:** `global`, `service`, `route`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema; fields that exist only on Kong Gateway 3.14 are recorded as structure only. See [Kong's plugin documentation](https://developer.konghq.com/plugins/cors/) for full details.
+
 ## Example
 
 ```ts

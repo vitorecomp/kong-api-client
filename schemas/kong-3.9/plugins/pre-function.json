@@ -2,12 +2,12 @@
   "entity_checks": [
     {
       "at_least_one_of": [
-        "config.certificate",
-        "config.rewrite",
         "config.access",
-        "config.header_filter",
         "config.body_filter",
-        "config.log"
+        "config.certificate",
+        "config.header_filter",
+        "config.log",
+        "config.rewrite"
       ]
     }
   ],

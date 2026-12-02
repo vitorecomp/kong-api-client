@@ -16,8 +16,15 @@ import {
   type HttpLogConfig,
   type PluginName,
   type ProxyCacheConfig,
+  type RequiredConfigPluginName,
+  type ReturnedConfigOf,
+  type ReturnedPluginConfigs,
 } from '../../src/generated/plugins.js';
-import { KongResources } from '../../src/generated/resources.js';
+import {
+  KongResources,
+  OAuth2Resource,
+  OAuth2TokensResource,
+} from '../../src/generated/resources.js';
 import { Transport } from '../../src/transport.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
 
@@ -62,21 +69,45 @@ describe('generated entity and plugin types', () => {
     expect([missingEndpoint, unknownField]).toHaveLength(2);
   });
 
-  it('maps ConfigOf<N> to the plugin config type or Record<string, unknown> for custom plugins', () => {
+  it('maps ConfigOf<N> to input config and ReturnedConfigOf<N> to returned config', () => {
     expectTypeOf<ConfigOf<'http-log'>>().toEqualTypeOf<HttpLogConfig>();
     expectTypeOf<ConfigOf<'x-custom'>>().toEqualTypeOf<Record<string, unknown>>();
-    expectTypeOf<Plugin<'http-log'>['config']>().toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf<Plugin<'http-log'>['config']>().toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
+    expectTypeOf<ReturnedConfigOf<'http-log'>>().toEqualTypeOf<ReturnedPluginConfigs['http-log']>();
     expectTypeOf<Plugin<'x-custom'>['config']>().toEqualTypeOf<Record<string, unknown>>();
+    expectTypeOf<ReturnedConfigOf<'x-custom'>>().toEqualTypeOf<Record<string, unknown>>();
+    expectTypeOf<Plugin<'rate-limiting'>['config']['minute']>().toEqualTypeOf<number | null>();
+    expectTypeOf<Plugin<'rate-limiting'>['config']['fault_tolerant']>().toEqualTypeOf<boolean>();
+
+    expectTypeOf<'http-log'>().toExtend<RequiredConfigPluginName>();
+    expectTypeOf<'cors'>().not.toExtend<RequiredConfigPluginName>();
 
     const pluginInput: PluginInput<'http-log'> = {
       name: 'http-log',
       config: { http_endpoint: 'https://logs.example.com' },
     };
+    const optionalConfigInput: PluginInput<'cors'> = { name: 'cors' };
+    const genericInput: PluginInput = { name: 'http-log' };
     const customInput: PluginInput<'x-custom'> = {
       name: 'x-custom',
       config: { anything: 1 },
     };
-    expect([pluginInput.name, customInput.name]).toEqual(['http-log', 'x-custom']);
+
+    const invalidInputs = () => {
+      // @ts-expect-error config is required for http-log
+      const missingHttpLogConfig: PluginInput<'http-log'> = { name: 'http-log' };
+      // @ts-expect-error config cannot be null when required
+      const nullHttpLogConfig: PluginInput<'http-log'> = { name: 'http-log', config: null };
+      return [missingHttpLogConfig, nullHttpLogConfig];
+    };
+
+    expect([
+      pluginInput.name,
+      optionalConfigInput.name,
+      genericInput.name,
+      customInput.name,
+    ]).toEqual(['http-log', 'cors', 'http-log', 'x-custom']);
+    expect(typeof invalidInputs).toBe('function');
   });
 
   it('quotes non-identifier members such as X-Cache-Status on ProxyCacheConfig', () => {
@@ -185,7 +216,16 @@ describe('generated entity and plugin types', () => {
     });
 
     expectTypeOf(plugin).toEqualTypeOf<Plugin<'http-log'>>();
-    expectTypeOf(plugin.config).toEqualTypeOf<HttpLogConfig>();
+    expectTypeOf(plugin.config).toEqualTypeOf<ReturnedConfigOf<'http-log'>>();
+    expect(kong.oauth2).toBeInstanceOf(OAuth2Resource);
+    expect(kong.oauth2Tokens).toBeInstanceOf(OAuth2TokensResource);
+    expect(PLUGINS.acl.protocols).toEqual(['grpc', 'grpcs', 'http', 'https']);
+    expect(PLUGINS.acl.protocolsByTarget).toEqual({
+      'kong-3.9': ['grpc', 'grpcs', 'http', 'https'],
+      'kong-gateway-3.14': ['grpc', 'grpcs', 'http', 'https', 'ws', 'wss'],
+    });
+    expect(PLUGINS.opentelemetry.protocols).toEqual(['grpc', 'grpcs', 'http', 'https']);
+    expect(PLUGINS.opentelemetry.protocolsByTarget['kong-gateway-3.14']).toContain('ws');
 
     expect(fake.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
       'POST http://localhost:8001/upstreams/u/targets',

@@ -10,7 +10,10 @@ category: Authentication
 - **Kong documentation:** [https://developer.konghq.com/plugins/oauth2/](https://developer.konghq.com/plugins/oauth2/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https` (Kong Gateway 3.14 also: `ws`, `wss`)
+
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema; fields that exist only on Kong Gateway 3.14 are recorded as structure only. See [Kong's plugin documentation](https://developer.konghq.com/plugins/oauth2/) for full details.
 
 ## Example
 
@@ -52,3 +55,9 @@ await kong.plugins.enable('oauth2', {
 | `scopes`                            | `Array<string>`               | No       | —                                            | Describes an array of scope names that will be available to the end user. If `mandatory_scope` is set to `true`, then `scopes` are required.                                                          |
 | `token_expiration`                  | `number`                      | No       | `7200`                                       | An optional integer value telling the plugin how many seconds a token should last, after which the client will need to refresh the token. Set to `0` to disable the expiration.                       |
 | `persistent_refresh_token`          | `boolean`                     | No       | `false`                                      | Kong Gateway 3.14 only.                                                                                                                                                                               |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `mandatory_scope` equals `true`, `scopes` is required.

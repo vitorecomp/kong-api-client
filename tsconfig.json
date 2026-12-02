@@ -12,6 +12,7 @@
     "sourceMap": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
+    "allowJs": true,
     "outDir": "dist"
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]

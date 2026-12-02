@@ -28,8 +28,8 @@
         "entity_checks": [
           {
             "at_least_one_of": [
-              "traces_endpoint",
-              "logs_endpoint"
+              "logs_endpoint",
+              "traces_endpoint"
             ]
           }
         ],

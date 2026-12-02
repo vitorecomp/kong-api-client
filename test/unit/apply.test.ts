@@ -1108,7 +1108,7 @@ describe('Kong.apply unit tests', () => {
       };
       void kong.apply(variableConfig);
 
-      // 4. Missing instance_name on a plugin is a compile error
+      // 4. Missing instance_name or required plugin config is a compile error
       void kong.apply({
         plugins: [
           // @ts-expect-error instance_name is required in ApplyConfig.plugins
@@ -1116,6 +1116,19 @@ describe('Kong.apply unit tests', () => {
             name: 'http-log',
             config: { http_endpoint: 'https://logs.example.com' },
           },
+          // @ts-expect-error config is required for http-log
+          {
+            name: 'http-log',
+            instance_name: 'missing-config',
+          },
+        ],
+      });
+
+      // Plugins without required config fields and custom plugins may omit config
+      void kong.apply({
+        plugins: [
+          { name: 'cors', instance_name: 'cors-default' },
+          { name: 'my-custom-plugin', instance_name: 'custom-default' },
         ],
       });
 

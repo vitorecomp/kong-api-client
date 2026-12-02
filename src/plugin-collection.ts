@@ -23,11 +23,20 @@ export class PluginCollection extends Collection<Plugin, PluginInput> {
     input: PluginInput<N>,
     options?: CallOptions,
   ): Promise<Plugin<N>> {
+    return this.putPlugin(key, input, options);
+  }
+
+  /** Sends a `PUT` request for a plugin body already assembled as `PluginInput`. */
+  protected putPlugin<N extends string>(
+    key: string,
+    body: unknown,
+    options?: CallOptions,
+  ): Promise<Plugin<N>> {
     const encoded = segment(key);
     return this.transport.request<Plugin<N>>({
       method: 'PUT',
       path: `${this.basePath}/${encoded}`,
-      body: input,
+      body,
       signal: options?.signal,
     });
   }

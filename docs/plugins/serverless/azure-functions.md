@@ -10,7 +10,7 @@ category: Serverless
 - **Kong documentation:** [https://developer.konghq.com/plugins/azure-functions/](https://developer.konghq.com/plugins/azure-functions/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`, `consumer`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp` (Kong Gateway 3.14 also: `ws`, `wss`)
 
 ## Example
 

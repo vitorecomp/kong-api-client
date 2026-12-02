@@ -2,11 +2,11 @@
   "entity_checks": [
     {
       "conditional": {
-        "if_field": "hash_on",
+        "if_field": "hash_fallback",
         "if_match": {
-          "match": "^header$"
+          "match": "^cookie$"
         },
-        "then_field": "hash_on_header",
+        "then_field": "hash_on_cookie",
         "then_match": {
           "required": true
         }
@@ -26,6 +26,64 @@
     },
     {
       "conditional": {
+        "if_field": "hash_fallback",
+        "if_match": {
+          "match": "^query_arg$"
+        },
+        "then_field": "hash_fallback_query_arg",
+        "then_match": {
+          "required": true
+        }
+      }
+    },
+    {
+      "conditional": {
+        "if_field": "hash_fallback",
+        "if_match": {
+          "match": "^uri_capture$"
+        },
+        "then_field": "hash_fallback_uri_capture",
+        "then_match": {
+          "required": true
+        }
+      }
+    },
+    {
+      "conditional": {
+        "if_field": "hash_on",
+        "if_match": {
+          "match": "^consumer$"
+        },
+        "then_field": "hash_fallback",
+        "then_match": {
+          "one_of": [
+            "cookie",
+            "header",
+            "ip",
+            "none",
+            "path",
+            "query_arg",
+            "uri_capture"
+          ]
+        }
+      }
+    },
+    {
+      "conditional": {
+        "if_field": "hash_on",
+        "if_match": {
+          "match": "^cookie$"
+        },
+        "then_field": "hash_fallback",
+        "then_match": {
+          "one_of": [
+            "none"
+          ]
+        }
+      }
+    },
+    {
+      "conditional": {
         "if_field": "hash_on",
         "if_match": {
           "match": "^cookie$"
@@ -38,13 +96,33 @@
     },
     {
       "conditional": {
-        "if_field": "hash_fallback",
+        "if_field": "hash_on",
         "if_match": {
-          "match": "^cookie$"
+          "match": "^header$"
         },
-        "then_field": "hash_on_cookie",
+        "then_field": "hash_on_header",
         "then_match": {
           "required": true
+        }
+      }
+    },
+    {
+      "conditional": {
+        "if_field": "hash_on",
+        "if_match": {
+          "match": "^ip$"
+        },
+        "then_field": "hash_fallback",
+        "then_match": {
+          "one_of": [
+            "consumer",
+            "cookie",
+            "header",
+            "none",
+            "path",
+            "query_arg",
+            "uri_capture"
+          ]
         }
       }
     },
@@ -66,81 +144,21 @@
       "conditional": {
         "if_field": "hash_on",
         "if_match": {
-          "match": "^cookie$"
-        },
-        "then_field": "hash_fallback",
-        "then_match": {
-          "one_of": [
-            "none"
-          ]
-        }
-      }
-    },
-    {
-      "conditional": {
-        "if_field": "hash_on",
-        "if_match": {
-          "match": "^consumer$"
-        },
-        "then_field": "hash_fallback",
-        "then_match": {
-          "one_of": [
-            "none",
-            "ip",
-            "header",
-            "cookie",
-            "path",
-            "query_arg",
-            "uri_capture"
-          ]
-        }
-      }
-    },
-    {
-      "conditional": {
-        "if_field": "hash_on",
-        "if_match": {
-          "match": "^ip$"
-        },
-        "then_field": "hash_fallback",
-        "then_match": {
-          "one_of": [
-            "none",
-            "consumer",
-            "header",
-            "cookie",
-            "path",
-            "query_arg",
-            "uri_capture"
-          ]
-        }
-      }
-    },
-    {
-      "conditional": {
-        "if_field": "hash_on",
-        "if_match": {
           "match": "^path$"
         },
         "then_field": "hash_fallback",
         "then_match": {
           "one_of": [
-            "none",
             "consumer",
-            "header",
             "cookie",
-            "query_arg",
+            "header",
             "ip",
+            "none",
+            "query_arg",
             "uri_capture"
           ]
         }
       }
-    },
-    {
-      "distinct": [
-        "hash_on_header",
-        "hash_fallback_header"
-      ]
     },
     {
       "conditional": {
@@ -156,24 +174,6 @@
     },
     {
       "conditional": {
-        "if_field": "hash_fallback",
-        "if_match": {
-          "match": "^query_arg$"
-        },
-        "then_field": "hash_fallback_query_arg",
-        "then_match": {
-          "required": true
-        }
-      }
-    },
-    {
-      "distinct": [
-        "hash_on_query_arg",
-        "hash_fallback_query_arg"
-      ]
-    },
-    {
-      "conditional": {
         "if_field": "hash_on",
         "if_match": {
           "match": "^uri_capture$"
@@ -185,21 +185,21 @@
       }
     },
     {
-      "conditional": {
-        "if_field": "hash_fallback",
-        "if_match": {
-          "match": "^uri_capture$"
-        },
-        "then_field": "hash_fallback_uri_capture",
-        "then_match": {
-          "required": true
-        }
-      }
+      "distinct": [
+        "hash_fallback_header",
+        "hash_on_header"
+      ]
     },
     {
       "distinct": [
-        "hash_on_uri_capture",
-        "hash_fallback_uri_capture"
+        "hash_fallback_query_arg",
+        "hash_on_query_arg"
+      ]
+    },
+    {
+      "distinct": [
+        "hash_fallback_uri_capture",
+        "hash_on_uri_capture"
       ]
     }
   ],

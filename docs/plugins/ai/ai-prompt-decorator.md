@@ -12,6 +12,9 @@ category: AI
 - **Scopes:** `global`, `service`, `route`, `consumer`
 - **Protocols:** `grpc`, `grpcs`, `http`, `https`
 
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema, where some fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/ai-prompt-decorator/) for full details.
+
 ## Example
 
 ```ts
@@ -40,3 +43,9 @@ await kong.plugins.enable('ai-prompt-decorator', {
 | `prompts.prepend`           | `Array<object>`                                                                 | No       | —                                              | Insert chat messages at the beginning of the chat message array. This array preserves exact order when adding messages.   |
 | `prompts.prepend[].content` | `string`                                                                        | Yes      | —                                              | —                                                                                                                         |
 | `prompts.prepend[].role`    | `'assistant' \| 'system' \| 'user'`                                             | No       | `'system'`                                     | —                                                                                                                         |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- At least one of `prompts.append` or `prompts.prepend` must be set.

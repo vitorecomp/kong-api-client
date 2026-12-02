@@ -5,8 +5,8 @@
         "if_field": "config.api_uri",
         "if_match": {
           "one_of": [
-            "https://acme-v02.api.letsencrypt.org",
-            "https://acme-staging-v02.api.letsencrypt.org"
+            "https://acme-staging-v02.api.letsencrypt.org",
+            "https://acme-v02.api.letsencrypt.org"
           ]
         },
         "then_err": "terms of service must be accepted, see https://letsencrypt.org/repository/",
@@ -168,9 +168,9 @@
                 "match_any": {
                   "err": "invalid wildcard: must be placed at leftmost or rightmost label",
                   "patterns": [
-                    "^%*%.",
                     "%.%*$",
-                    "^[^*]*$"
+                    "^[^*]*$",
+                    "^%*%."
                   ]
                 },
                 "type": "string"

@@ -4,15 +4,12 @@
       "conditional": {
         "if_field": "protocol",
         "if_match": {
-          "one_of": [
-            "tcp",
-            "tls",
-            "udp",
-            "grpc",
-            "grpcs"
+          "not_one_of": [
+            "https",
+            "tls"
           ]
         },
-        "then_field": "path",
+        "then_field": "ca_certificates",
         "then_match": {
           "eq": null
         }
@@ -67,12 +64,15 @@
       "conditional": {
         "if_field": "protocol",
         "if_match": {
-          "not_one_of": [
-            "https",
-            "tls"
+          "one_of": [
+            "grpc",
+            "grpcs",
+            "tcp",
+            "tls",
+            "udp"
           ]
         },
-        "then_field": "ca_certificates",
+        "then_field": "path",
         "then_match": {
           "eq": null
         }

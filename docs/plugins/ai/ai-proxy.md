@@ -10,7 +10,10 @@ category: AI
 - **Kong documentation:** [https://developer.konghq.com/plugins/ai-proxy/](https://developer.konghq.com/plugins/ai-proxy/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`, `consumer`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https` (Kong Gateway 3.14 also: `ws`, `wss`)
+
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema. Fields that exist only on Kong Gateway 3.14 are recorded as structure only, and some Kong 3.9 fields carry no prose; see [Kong's plugin documentation](https://developer.konghq.com/plugins/ai-proxy/) for full details.
 
 ## Example
 
@@ -116,3 +119,23 @@ await kong.plugins.enable('ai-proxy', {
 | `response_streaming`                                  | `'allow' \| 'always' \| 'deny'`                                                                                                                                                                                                                                                                                                                                                       | No       | `'allow'`                                      | Whether to 'optionally allow', 'deny', or 'always' (force) the streaming of answers via server sent events.                                                                                                                                                                                                                                                                                                                                                                       |
 | `route_type`                                          | `'llm/v1/chat' \| 'llm/v1/completions' \| 'preserve' \| 'audio/v1/audio/speech' \| 'audio/v1/audio/transcriptions' \| 'audio/v1/audio/translations' \| 'image/v1/images/edits' \| 'image/v1/images/generations' \| 'llm/v1/assistants' \| 'llm/v1/batches' \| 'llm/v1/embeddings' \| 'llm/v1/files' \| 'llm/v1/responses' \| 'realtime/v1/realtime' \| 'video/v1/videos/generations'` | Yes      | —                                              | The model's operation implementation, for this provider. Set to `preserve` to pass through without transformation. Kong Gateway 3.14 only values: `'audio/v1/audio/speech'`, `'audio/v1/audio/transcriptions'`, `'audio/v1/audio/translations'`, `'image/v1/images/edits'`, `'image/v1/images/generations'`, `'llm/v1/assistants'`, `'llm/v1/batches'`, `'llm/v1/embeddings'`, `'llm/v1/files'`, `'llm/v1/responses'`, `'realtime/v1/realtime'`, `'video/v1/videos/generations'`. |
 | `genai_category`                                      | `'audio/speech' \| 'audio/transcription' \| 'image/generation' \| 'text/embeddings' \| 'text/generation' \| 'video/generation'`                                                                                                                                                                                                                                                       | No       | `'text/generation'`                            | Kong Gateway 3.14 only.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `llm_format` equals `'bedrock'`, `model.provider` must equal `'bedrock'`.
+- When `llm_format` equals `'gemini'`, `model.provider` must equal `'gemini'`.
+- When `llm_format` is one of `'bedrock'` or `'gemini'`, `route_type` must equal `'llm/v1/chat'`.
+- When `model.provider` is one of `'bedrock'` or `'gemini'`, `auth.allow_override` must equal `false`.
+- When `model.provider` equals `'anthropic'`, `model.options.anthropic_version` must be set.
+- When `model.provider` equals `'azure'`, `model.options.azure_api_version` must be set.
+- When `model.provider` equals `'azure'`, `model.options.azure_deployment_id` must be set.
+- When `model.provider` equals `'azure'`, `model.options.azure_instance` must be set.
+- When `model.provider` equals `'llama2'`, `model.options.llama2_format` must be set.
+- When `model.provider` equals `'llama2'`, `model.options.upstream_url` must be set.
+- When `model.provider` equals `'mistral'`, `model.options.mistral_format` must be set.
+- Kong runs an additional validation on `logging`, `model`, and `route_type`.
+- `auth.header_name` and `auth.header_value` must be set together when any of them is set.
+- `auth.param_location`, `auth.param_name`, and `auth.param_value` must all be set together when any of them is set.
+- `model.options.gemini.api_endpoint`, `model.options.gemini.location_id`, and `model.options.gemini.project_id` must all be set together when any of them is set.

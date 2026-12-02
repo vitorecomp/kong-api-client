@@ -396,8 +396,8 @@ export class KeyAuthsResource extends Collection<KeyAuthCredential, KeyAuthCrede
 }
 
 /** Admin API resource for `/oauth2`. */
-export class Oauth2Resource extends Collection<OAuth2Credential, OAuth2CredentialInput> {
-  /** Creates the `Oauth2Resource` bound to the given transport. */
+export class OAuth2Resource extends Collection<OAuth2Credential, OAuth2CredentialInput> {
+  /** Creates the `OAuth2Resource` bound to the given transport. */
   constructor(transport: Transport) {
     super(transport, '/oauth2');
   }
@@ -422,8 +422,8 @@ export class Oauth2Resource extends Collection<OAuth2Credential, OAuth2Credentia
 }
 
 /** Admin API resource for `/oauth2_tokens`. */
-export class Oauth2TokensResource extends Collection<OAuth2Token, OAuth2TokenInput> {
-  /** Creates the `Oauth2TokensResource` bound to the given transport. */
+export class OAuth2TokensResource extends Collection<OAuth2Token, OAuth2TokenInput> {
+  /** Creates the `OAuth2TokensResource` bound to the given transport. */
   constructor(transport: Transport) {
     super(transport, '/oauth2_tokens');
   }
@@ -498,9 +498,9 @@ export class KongResources {
   /** Resource endpoints under `/key-auths`. */
   readonly keyAuths: KeyAuthsResource;
   /** Resource endpoints under `/oauth2`. */
-  readonly oauth2: Oauth2Resource;
+  readonly oauth2: OAuth2Resource;
   /** Resource endpoints under `/oauth2_tokens`. */
-  readonly oauth2Tokens: Oauth2TokensResource;
+  readonly oauth2Tokens: OAuth2TokensResource;
   /** Resource endpoints under `/sessions`. */
   readonly sessions: SessionsResource;
   /** Resource endpoints under `/acme_storage`. */
@@ -525,8 +525,8 @@ export class KongResources {
     this.hmacAuths = new HmacAuthsResource(transport);
     this.jwts = new JwtsResource(transport);
     this.keyAuths = new KeyAuthsResource(transport);
-    this.oauth2 = new Oauth2Resource(transport);
-    this.oauth2Tokens = new Oauth2TokensResource(transport);
+    this.oauth2 = new OAuth2Resource(transport);
+    this.oauth2Tokens = new OAuth2TokensResource(transport);
     this.sessions = new SessionsResource(transport);
     this.acmeStorage = new AcmeStorageResource(transport);
   }

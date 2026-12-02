@@ -1,10 +1,12 @@
 {
   "entity_checks": [
     {
-      "mutually_required": [
-        "cert_alt",
-        "key_alt"
-      ]
+      "custom_entity_check": {
+        "field_sources": [
+          "cert",
+          "cert_alt"
+        ]
+      }
     },
     {
       "custom_entity_check": {
@@ -23,12 +25,10 @@
       }
     },
     {
-      "custom_entity_check": {
-        "field_sources": [
-          "cert",
-          "cert_alt"
-        ]
-      }
+      "mutually_required": [
+        "cert_alt",
+        "key_alt"
+      ]
     }
   ],
   "fields": [

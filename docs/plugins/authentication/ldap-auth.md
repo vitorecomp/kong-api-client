@@ -10,7 +10,7 @@ category: Authentication
 - **Kong documentation:** [https://developer.konghq.com/plugins/ldap-auth/](https://developer.konghq.com/plugins/ldap-auth/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https` (Kong Gateway 3.14 also: `ws`, `wss`)
 
 ## Example
 
@@ -48,3 +48,9 @@ await kong.plugins.enable('ldap-auth', {
 | `start_tls`        | `boolean` | No       | `false`                                      | Set it to `true` to issue StartTLS (Transport Layer Security) extended operation over `ldap` connection. If the `start_tls` setting is enabled, ensure the `ldaps` setting is disabled.             |
 | `timeout`          | `number`  | No       | `10000`                                      | An optional timeout in milliseconds when waiting for connection with LDAP server.                                                                                                                   |
 | `verify_ldap_host` | `boolean` | No       | Kong 3.9: `false`; Kong Gateway 3.14: `true` | Set to `true` to authenticate LDAP server. The server certificate will be verified according to the CA certificates specified by the `lua_ssl_trusted_certificate` directive.                       |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- When `ldaps` equals `true`, `start_tls` must equal `false`.

@@ -10,7 +10,10 @@ category: Serverless
 - **Kong documentation:** [https://developer.konghq.com/plugins/post-function/](https://developer.konghq.com/plugins/post-function/)
 - **Targets:** `kong-3.9`, `kong-gateway-3.14`
 - **Scopes:** `global`, `service`, `route`
-- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp`, `ws`, `wss`
+- **Protocols:** `grpc`, `grpcs`, `http`, `https`, `tcp`, `tls`, `tls_passthrough`, `udp` (Kong Gateway 3.14 also: `ws`, `wss`)
+
+> [!NOTE]
+> Field descriptions come from the open-source Kong 3.9 schema; fields that exist only on Kong Gateway 3.14 are recorded as structure only. See [Kong's plugin documentation](https://developer.konghq.com/plugins/post-function/) for full details.
 
 ## Example
 
@@ -39,3 +42,9 @@ await kong.plugins.enable('post-function', {
 | `ws_close`          | `Array<string>` | No       | `[]`    | Kong Gateway 3.14 only.                                                                                                                                                                  |
 | `ws_handshake`      | `Array<string>` | No       | `[]`    | Kong Gateway 3.14 only.                                                                                                                                                                  |
 | `ws_upstream_frame` | `Array<string>` | No       | `[]`    | Kong Gateway 3.14 only.                                                                                                                                                                  |
+
+## Constraints
+
+Cross-field constraints recorded from Kong 3.9:
+
+- At least one of `access`, `body_filter`, `certificate`, `header_filter`, `log`, or `rewrite` must be set.
