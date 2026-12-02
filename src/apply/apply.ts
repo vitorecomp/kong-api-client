@@ -730,37 +730,77 @@ async function applyTargets(state: ApplyState): Promise<void> {
   }
 }
 
+interface UpstreamPruneGroup {
+  readonly firstRef: string;
+  readonly managed: Target[];
+  readonly desired: Set<string>;
+}
+
+function readUpstreamId(target: Target): string | undefined {
+  const upstream: unknown = Reflect.get(target, 'upstream');
+  if (!isPlainObject(upstream)) {
+    return undefined;
+  }
+  const id: unknown = Reflect.get(upstream, 'id');
+  return typeof id === 'string' && id.length > 0 ? id : undefined;
+}
+
 async function pruneTargets(state: ApplyState): Promise<void> {
   const namedUpstreams = new Set<string>([
     ...(state.config.upstreams ?? []).map((u) => u.name),
     ...(state.config.targets ?? []).map((t) => t.upstream),
   ]);
-  const desiredTargetsByUpstream = new Map<string, Set<string>>();
+  const desiredTargetsByRef = new Map<string, Set<string>>();
   for (const t of state.config.targets ?? []) {
-    let set = desiredTargetsByUpstream.get(t.upstream);
+    let set = desiredTargetsByRef.get(t.upstream);
     if (!set) {
       set = new Set();
-      desiredTargetsByUpstream.set(t.upstream, set);
+      desiredTargetsByRef.set(t.upstream, set);
     }
     set.add(normalizeTargetAddress(t.target));
   }
 
-  for (const upstreamName of namedUpstreams) {
-    if (state.pendingCreates.upstreams.has(upstreamName)) {
+  const groups = new Map<string, UpstreamPruneGroup>();
+  for (const upstreamRef of namedUpstreams) {
+    if (state.pendingCreates.upstreams.has(upstreamRef)) {
       continue;
     }
-    const managedTargets = await state.runStep('targets', `${upstreamName}/*`, 'read', () =>
-      fetchUpstreamTargets(state, upstreamName, state.managedTag),
+    const managedTargets = await state.runStep('targets', `${upstreamRef}/*`, 'read', () =>
+      fetchUpstreamTargets(state, upstreamRef, state.managedTag),
     );
-    const desiredForUpstream = desiredTargetsByUpstream.get(upstreamName) ?? new Set<string>();
+    if (managedTargets.length === 0) {
+      continue;
+    }
+    let reportedId: string | undefined;
+    for (const target of managedTargets) {
+      reportedId = readUpstreamId(target);
+      if (reportedId !== undefined) {
+        break;
+      }
+    }
+    const groupKey = reportedId !== undefined ? `id:${reportedId}` : `ref:${upstreamRef}`;
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = { firstRef: upstreamRef, managed: managedTargets, desired: new Set() };
+      groups.set(groupKey, group);
+    }
+    const desiredForRef = desiredTargetsByRef.get(upstreamRef);
+    if (desiredForRef) {
+      for (const addr of desiredForRef) {
+        group.desired.add(addr);
+      }
+    }
+  }
+
+  for (const group of groups.values()) {
     await pruneManagedList({
       state,
       type: 'targets',
-      managed: managedTargets,
-      isDesired: (target) => desiredForUpstream.has(normalizeTargetAddress(target.target)),
-      getChangeKey: (target) => `${upstreamName}/${target.target}`,
+      managed: group.managed,
+      isDesired: (target) => group.desired.has(normalizeTargetAddress(target.target)),
+      getChangeKey: (target) => `${group.firstRef}/${target.target}`,
       deleteEntity: (id) =>
-        state.resources.upstreams.targets(upstreamName).delete(id, state.callOptions),
+        state.resources.upstreams.targets(group.firstRef).delete(id, state.callOptions),
     });
   }
 }

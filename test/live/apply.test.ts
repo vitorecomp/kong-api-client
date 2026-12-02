@@ -1035,4 +1035,44 @@ describe('Kong.apply live tests', () => {
       await kong.apply({}, { prune: true, tag });
     }
   });
+
+  it('keeps managed targets when upstream is declared by name and targets reference it by id across repeated prunes', async () => {
+    const { kong, resetCounts, writeCount } = createCountingKong();
+    const tag = unique('apply-tgt-id-prune');
+    const upstreamName = `${unique('pool')}.example.invalid`;
+
+    try {
+      const first = await kong.apply(
+        {
+          upstreams: [{ name: upstreamName }],
+          targets: [{ upstream: upstreamName, target: '10.0.0.1:80' }],
+        },
+        { tag, prune: true },
+      );
+      expect(first.summary).toEqual({ create: 2, update: 0, unchanged: 0, delete: 0 });
+
+      const upstream = await kong.upstreams.get(upstreamName);
+      const mixedRefConfig: ApplyConfig = {
+        upstreams: [{ name: upstreamName }],
+        targets: [{ upstream: upstream.id, target: '10.0.0.1:80' }],
+      };
+
+      resetCounts();
+      const second = await kong.apply(mixedRefConfig, { tag, prune: true });
+      expect(second.summary).toEqual({ create: 0, update: 0, unchanged: 2, delete: 0 });
+      expect(second.changes.every((c) => c.action === 'unchanged')).toBe(true);
+      expect(writeCount()).toBe(0);
+
+      resetCounts();
+      const third = await kong.apply(mixedRefConfig, { tag, prune: true });
+      expect(third.summary).toEqual({ create: 0, update: 0, unchanged: 2, delete: 0 });
+      expect(third.changes.every((c) => c.action === 'unchanged')).toBe(true);
+      expect(writeCount()).toBe(0);
+
+      const liveTargets = await kong.upstreams.targets(upstreamName).all();
+      expect(liveTargets.map((t) => t.target)).toContain('10.0.0.1:80');
+    } finally {
+      await kong.apply({}, { prune: true, tag });
+    }
+  });
 });

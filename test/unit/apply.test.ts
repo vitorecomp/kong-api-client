@@ -1695,3 +1695,205 @@ describe('Kong.apply unit tests', () => {
     });
   });
 });
+
+describe('Kong.apply target pruning across upstream references', () => {
+  const UP_ID = '11111111-2222-4333-8444-555555555555';
+
+  function queueEmptyPruneLists(fake: ReturnType<typeof createFakeFetch>, count: number): void {
+    for (let i = 0; i < count; i += 1) {
+      fake.json({ data: [], next: null });
+    }
+  }
+
+  function summarizeRequests(fake: ReturnType<typeof createFakeFetch>): string[] {
+    return fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`);
+  }
+
+  it('keeps target when upstream is declared by name and target references it by id', async () => {
+    const storedTarget = {
+      id: 't-1',
+      upstream: { id: UP_ID },
+      target: '10.0.0.1:80',
+      tags: [MANAGED],
+    };
+    const fake = createFakeFetch()
+      .json({ id: UP_ID, name: 'pool.test', tags: [MANAGED] })
+      .json({ data: [storedTarget], next: null });
+    queueEmptyPruneLists(fake, 4); // plugins, consumers, routes, services
+    fake
+      .json({ data: [storedTarget], next: null }) // prune targets via pool.test
+      .json({ data: [storedTarget], next: null }) // prune targets via UP_ID
+      .json({ data: [{ id: UP_ID, name: 'pool.test', tags: [MANAGED] }], next: null }); // upstreams
+    queueEmptyPruneLists(fake, 4); // vaults, snis, ca_certificates, certificates
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const result = await kong.apply(
+      {
+        upstreams: [{ name: 'pool.test' }],
+        targets: [{ upstream: UP_ID, target: '10.0.0.1:80' }],
+      },
+      { prune: true },
+    );
+
+    expect(result.dryRun).toBe(false);
+    expect(result.summary).toEqual({ create: 0, update: 0, unchanged: 2, delete: 0 });
+    expect(result.changes).toEqual([
+      { type: 'upstreams', key: 'pool.test', action: 'unchanged' },
+      { type: 'targets', key: `${UP_ID}/10.0.0.1:80`, action: 'unchanged' },
+    ]);
+    expect(summarizeRequests(fake)).toEqual([
+      'GET /upstreams/pool.test',
+      `GET /upstreams/${UP_ID}/targets`,
+      'GET /plugins',
+      'GET /consumers',
+      'GET /routes',
+      'GET /services',
+      'GET /upstreams/pool.test/targets',
+      `GET /upstreams/${UP_ID}/targets`,
+      'GET /upstreams',
+      'GET /vaults',
+      'GET /snis',
+      'GET /ca_certificates',
+      'GET /certificates',
+    ]);
+  });
+
+  it('reports the same change list in dryRun as the real run when upstream name and target id both refer to one upstream', async () => {
+    const storedTarget = {
+      id: 't-1',
+      upstream: { id: UP_ID },
+      target: '10.0.0.1:80',
+      tags: [MANAGED],
+    };
+    const fake = createFakeFetch()
+      .json({ id: UP_ID, name: 'pool.test', tags: [MANAGED] })
+      .json({ data: [storedTarget], next: null });
+    queueEmptyPruneLists(fake, 4); // plugins, consumers, routes, services
+    fake
+      .json({ data: [storedTarget], next: null }) // prune targets via pool.test
+      .json({ data: [storedTarget], next: null }) // prune targets via UP_ID
+      .json({ data: [{ id: UP_ID, name: 'pool.test', tags: [MANAGED] }], next: null }); // upstreams
+    queueEmptyPruneLists(fake, 4); // vaults, snis, ca_certificates, certificates
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const result = await kong.apply(
+      {
+        upstreams: [{ name: 'pool.test' }],
+        targets: [{ upstream: UP_ID, target: '10.0.0.1:80' }],
+      },
+      { dryRun: true, prune: true },
+    );
+
+    expect(result.dryRun).toBe(true);
+    expect(result.summary).toEqual({ create: 0, update: 0, unchanged: 2, delete: 0 });
+    expect(result.changes).toEqual([
+      { type: 'upstreams', key: 'pool.test', action: 'unchanged' },
+      { type: 'targets', key: `${UP_ID}/10.0.0.1:80`, action: 'unchanged' },
+    ]);
+    expect(summarizeRequests(fake)).toEqual([
+      'GET /upstreams/pool.test',
+      `GET /upstreams/${UP_ID}/targets`,
+      'GET /plugins',
+      'GET /consumers',
+      'GET /routes',
+      'GET /services',
+      'GET /upstreams/pool.test/targets',
+      `GET /upstreams/${UP_ID}/targets`,
+      'GET /upstreams',
+      'GET /vaults',
+      'GET /snis',
+      'GET /ca_certificates',
+      'GET /certificates',
+    ]);
+  });
+
+  it('unions desired targets across name and id references and deletes an undeclared target once', async () => {
+    const t1 = { id: 't-1', upstream: { id: UP_ID }, target: '10.0.0.1:80', tags: [MANAGED] };
+    const t2 = { id: 't-2', upstream: { id: UP_ID }, target: '10.0.0.2:80', tags: [MANAGED] };
+    const t3 = { id: 't-3', upstream: { id: UP_ID }, target: '10.0.0.3:80', tags: [MANAGED] };
+    const stored = [t1, t2, t3];
+
+    const fake = createFakeFetch()
+      .json({ data: stored, next: null }) // apply target 1 (pool.test)
+      .json({ data: stored, next: null }); // apply target 2 (UP_ID)
+    queueEmptyPruneLists(fake, 4); // plugins, consumers, routes, services
+    fake
+      .json({ data: stored, next: null }) // prune list via pool.test
+      .json({ data: stored, next: null }) // prune list via UP_ID
+      .empty(204); // DELETE t-3 via first ref (pool.test)
+    queueEmptyPruneLists(fake, 5); // upstreams, vaults, snis, ca_certificates, certificates
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const result = await kong.apply(
+      {
+        targets: [
+          { upstream: 'pool.test', target: '10.0.0.1:80' },
+          { upstream: UP_ID, target: '10.0.0.2:80' },
+        ],
+      },
+      { prune: true },
+    );
+
+    expect(result.summary).toEqual({ create: 0, update: 0, unchanged: 2, delete: 1 });
+    expect(result.changes).toEqual([
+      { type: 'targets', key: 'pool.test/10.0.0.1:80', action: 'unchanged' },
+      { type: 'targets', key: `${UP_ID}/10.0.0.2:80`, action: 'unchanged' },
+      { type: 'targets', key: 'pool.test/10.0.0.3:80', action: 'delete' },
+    ]);
+    expect(summarizeRequests(fake)).toEqual([
+      'GET /upstreams/pool.test/targets',
+      `GET /upstreams/${UP_ID}/targets`,
+      'GET /plugins',
+      'GET /consumers',
+      'GET /routes',
+      'GET /services',
+      'GET /upstreams/pool.test/targets',
+      `GET /upstreams/${UP_ID}/targets`,
+      'DELETE /upstreams/pool.test/targets/t-3',
+      'GET /upstreams',
+      'GET /vaults',
+      'GET /snis',
+      'GET /ca_certificates',
+      'GET /certificates',
+    ]);
+  });
+
+  it('still deletes an undeclared managed target on a plain single-reference prune', async () => {
+    const extraTarget = {
+      id: 't-extra',
+      upstream: { id: UP_ID },
+      target: '10.0.0.9:80',
+      tags: [MANAGED],
+    };
+    const fake = createFakeFetch().json({ id: UP_ID, name: 'pool.test', tags: [MANAGED] });
+    queueEmptyPruneLists(fake, 4); // plugins, consumers, routes, services
+    fake
+      .json({ data: [extraTarget], next: null }) // prune targets via pool.test
+      .empty(204) // DELETE t-extra
+      .json({ data: [{ id: UP_ID, name: 'pool.test', tags: [MANAGED] }], next: null }); // upstreams
+    queueEmptyPruneLists(fake, 4); // vaults, snis, ca_certificates, certificates
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const result = await kong.apply({ upstreams: [{ name: 'pool.test' }] }, { prune: true });
+
+    expect(result.summary).toEqual({ create: 0, update: 0, unchanged: 1, delete: 1 });
+    expect(result.changes).toEqual([
+      { type: 'upstreams', key: 'pool.test', action: 'unchanged' },
+      { type: 'targets', key: 'pool.test/10.0.0.9:80', action: 'delete' },
+    ]);
+    expect(summarizeRequests(fake)).toEqual([
+      'GET /upstreams/pool.test',
+      'GET /plugins',
+      'GET /consumers',
+      'GET /routes',
+      'GET /services',
+      'GET /upstreams/pool.test/targets',
+      'DELETE /upstreams/pool.test/targets/t-extra',
+      'GET /upstreams',
+      'GET /vaults',
+      'GET /snis',
+      'GET /ca_certificates',
+      'GET /certificates',
+    ]);
+  });
+});
