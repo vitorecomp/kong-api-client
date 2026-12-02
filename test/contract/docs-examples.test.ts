@@ -112,10 +112,6 @@ function loadRepoCompilerOptions(): ts.CompilerOptions {
   return {
     ...parsed.options,
     noEmit: true,
-    baseUrl: REPO_ROOT,
-    paths: {
-      'kong-api-client': ['./src/index.ts'],
-    },
   };
 }
 

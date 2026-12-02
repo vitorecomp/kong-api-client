@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 const nodeGlobals = {
@@ -16,13 +17,11 @@ const nodeGlobals = {
   setTimeout: 'readonly',
 };
 
-export default tseslint.config(
-  {
-    ignores: ['dist/**', 'coverage/**', 'docs-site/**', 'node_modules/**'],
-  },
+export default defineConfig(
+  globalIgnores(['dist/**', 'coverage/**', 'docs-site/**', 'node_modules/**']),
   {
     files: ['**/*.js', '**/*.mjs'],
-    ...js.configs.recommended,
+    extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
@@ -32,7 +31,7 @@ export default tseslint.config(
   {
     files: ['**/*.ts'],
     ignores: ['src/generated/**/*.ts'],
-    extends: [js.configs.recommended, ...tseslint.configs.recommendedTypeChecked],
+    extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: {
         projectService: true,

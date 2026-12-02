@@ -477,12 +477,7 @@ export interface AiProxyConfig {
       cohere?: {
         /** @default 'classification' */
         embedding_input_type?:
-          | 'classification'
-          | 'clustering'
-          | 'image'
-          | 'search_document'
-          | 'search_query'
-          | null;
+          'classification' | 'clustering' | 'image' | 'search_document' | 'search_query' | null;
         wait_for_model?: boolean | null;
       } | null;
       /** Kong Gateway 3.14 only. */
@@ -740,12 +735,7 @@ export interface AiRequestTransformerConfig {
         cohere?: {
           /** @default 'classification' */
           embedding_input_type?:
-            | 'classification'
-            | 'clustering'
-            | 'image'
-            | 'search_document'
-            | 'search_query'
-            | null;
+            'classification' | 'clustering' | 'image' | 'search_document' | 'search_query' | null;
           wait_for_model?: boolean | null;
         } | null;
         /** Kong Gateway 3.14 only. */
@@ -1000,12 +990,7 @@ export interface AiResponseTransformerConfig {
         cohere?: {
           /** @default 'classification' */
           embedding_input_type?:
-            | 'classification'
-            | 'clustering'
-            | 'image'
-            | 'search_document'
-            | 'search_query'
-            | null;
+            'classification' | 'clustering' | 'image' | 'search_document' | 'search_query' | null;
           wait_for_model?: boolean | null;
         } | null;
         /** Kong Gateway 3.14 only. */
@@ -1819,15 +1804,7 @@ export interface LdapAuthConfig {
 export interface LogglyConfig {
   /** @default 'info' */
   client_errors_severity?:
-    | 'alert'
-    | 'crit'
-    | 'debug'
-    | 'emerg'
-    | 'err'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | null;
+    'alert' | 'crit' | 'debug' | 'emerg' | 'err' | 'info' | 'notice' | 'warning' | null;
   /** Lua code as a key-value map */
   custom_fields_by_lua?: Record<string, string> | null;
   /**
@@ -1845,26 +1822,10 @@ export interface LogglyConfig {
   port?: number | null;
   /** @default 'info' */
   server_errors_severity?:
-    | 'alert'
-    | 'crit'
-    | 'debug'
-    | 'emerg'
-    | 'err'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | null;
+    'alert' | 'crit' | 'debug' | 'emerg' | 'err' | 'info' | 'notice' | 'warning' | null;
   /** @default 'info' */
   successful_severity?:
-    | 'alert'
-    | 'crit'
-    | 'debug'
-    | 'emerg'
-    | 'err'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | null;
+    'alert' | 'crit' | 'debug' | 'emerg' | 'err' | 'info' | 'notice' | 'warning' | null;
   /** @default ["kong"] */
   tags?: Array<string> | null;
   /** @default 10000 */
@@ -2004,15 +1965,7 @@ export interface OpentelemetryConfig {
      * Kong Gateway 3.14 only values: `'instana'`.
      */
     default_format:
-      | 'aws'
-      | 'b3'
-      | 'b3-single'
-      | 'datadog'
-      | 'gcp'
-      | 'jaeger'
-      | 'ot'
-      | 'w3c'
-      | 'instana';
+      'aws' | 'b3' | 'b3-single' | 'datadog' | 'gcp' | 'jaeger' | 'ot' | 'w3c' | 'instana';
     /**
      * Header formats used to extract tracing context from incoming requests. If multiple values are specified, the first one found will be used for extraction. If left empty, Kong will not extract any tracing context information from incoming requests and generate a trace with no parent and a new trace ID.
      * Kong Gateway 3.14 only values: `'instana'`.
@@ -2369,14 +2322,7 @@ export interface RateLimitingConfig {
    * @default 'consumer'
    */
   limit_by?:
-    | 'consumer'
-    | 'credential'
-    | 'header'
-    | 'ip'
-    | 'path'
-    | 'service'
-    | 'consumer-group'
-    | null;
+    'consumer' | 'credential' | 'header' | 'ip' | 'path' | 'service' | 'consumer-group' | null;
   /** The number of HTTP requests that can be made per minute. */
   minute?: number | null;
   /** The number of HTTP requests that can be made per month. */
@@ -2937,11 +2883,7 @@ export interface StatsdConfig {
     sample_rate?: number | null;
     /** Service detail. */
     service_identifier?:
-      | 'service_host'
-      | 'service_id'
-      | 'service_name'
-      | 'service_name_or_host'
-      | null;
+      'service_host' | 'service_id' | 'service_name' | 'service_name_or_host' | null;
     /** Determines what sort of event a metric represents. */
     stat_type: 'counter' | 'gauge' | 'histogram' | 'meter' | 'set' | 'timer';
     /** Workspace detail. */
@@ -3002,11 +2944,7 @@ export interface StatsdConfig {
   retry_count?: number | null;
   /** @default 'service_name_or_host' */
   service_identifier_default?:
-    | 'service_host'
-    | 'service_id'
-    | 'service_name'
-    | 'service_name_or_host'
-    | null;
+    'service_host' | 'service_id' | 'service_name' | 'service_name_or_host' | null;
   tag_style?: 'dogstatsd' | 'influxdb' | 'librato' | 'signalfx' | null;
   /** @default 0 */
   udp_packet_size?: number | null;
@@ -3020,15 +2958,7 @@ export interface StatsdConfig {
 export interface SyslogConfig {
   /** @default 'info' */
   client_errors_severity?:
-    | 'alert'
-    | 'crit'
-    | 'debug'
-    | 'emerg'
-    | 'err'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | null;
+    'alert' | 'crit' | 'debug' | 'emerg' | 'err' | 'info' | 'notice' | 'warning' | null;
   /** Lua code as a key-value map */
   custom_fields_by_lua?: Record<string, string> | null;
   /**
@@ -3061,26 +2991,10 @@ export interface SyslogConfig {
   log_level?: 'alert' | 'crit' | 'debug' | 'emerg' | 'err' | 'info' | 'notice' | 'warning' | null;
   /** @default 'info' */
   server_errors_severity?:
-    | 'alert'
-    | 'crit'
-    | 'debug'
-    | 'emerg'
-    | 'err'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | null;
+    'alert' | 'crit' | 'debug' | 'emerg' | 'err' | 'info' | 'notice' | 'warning' | null;
   /** @default 'info' */
   successful_severity?:
-    | 'alert'
-    | 'crit'
-    | 'debug'
-    | 'emerg'
-    | 'err'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | null;
+    'alert' | 'crit' | 'debug' | 'emerg' | 'err' | 'info' | 'notice' | 'warning' | null;
 }
 
 /** Configuration for the `tcp-log` (TCP Log) plugin. */
@@ -3144,16 +3058,7 @@ export interface ZipkinConfig {
    * @deprecated zipkin: config.default_header_type is deprecated, please use config.propagation.default_format instead
    */
   default_header_type?:
-    | 'aws'
-    | 'b3'
-    | 'b3-single'
-    | 'datadog'
-    | 'gcp'
-    | 'jaeger'
-    | 'ot'
-    | 'w3c'
-    | 'instana'
-    | null;
+    'aws' | 'b3' | 'b3-single' | 'datadog' | 'gcp' | 'jaeger' | 'ot' | 'w3c' | 'instana' | null;
   /** Set a default service name to override `unknown-service-name` in the Zipkin spans. */
   default_service_name?: string | null;
   /**
@@ -3207,15 +3112,7 @@ export interface ZipkinConfig {
      * Kong Gateway 3.14 only values: `'instana'`.
      */
     default_format:
-      | 'aws'
-      | 'b3'
-      | 'b3-single'
-      | 'datadog'
-      | 'gcp'
-      | 'jaeger'
-      | 'ot'
-      | 'w3c'
-      | 'instana';
+      'aws' | 'b3' | 'b3-single' | 'datadog' | 'gcp' | 'jaeger' | 'ot' | 'w3c' | 'instana';
     /**
      * Header formats used to extract tracing context from incoming requests. If multiple values are specified, the first one found will be used for extraction. If left empty, Kong will not extract any tracing context information from incoming requests and generate a trace with no parent and a new trace ID.
      * Kong Gateway 3.14 only values: `'instana'`.

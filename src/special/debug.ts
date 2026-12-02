@@ -2,15 +2,7 @@ import { segment, type CallOptions, type Transport } from '../transport.js';
 
 /** Kong runtime log level names accepted by the dynamic log-level debug endpoints. */
 export type LogLevel =
-  | 'debug'
-  | 'info'
-  | 'notice'
-  | 'warn'
-  | 'error'
-  | 'crit'
-  | 'alert'
-  | 'emerg'
-  | (string & {});
+  'debug' | 'info' | 'notice' | 'warn' | 'error' | 'crit' | 'alert' | 'emerg' | (string & {});
 
 /** Response returned by Kong's dynamic log-level endpoints. */
 export interface LogLevelResponse {

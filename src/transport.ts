@@ -14,8 +14,7 @@ export interface KongOptions {
   adminUrl: string | URL;
   /** Headers sent with every request. A function is called once per request. */
   headers?:
-    | Record<string, string>
-    | (() => Record<string, string> | Promise<Record<string, string>>);
+    Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>);
   /** Per-request timeout in milliseconds. Default `30000`. `0` disables the timeout. */
   timeoutMs?: number;
   /** `fetch` implementation to use. Default: `globalThis.fetch`. */

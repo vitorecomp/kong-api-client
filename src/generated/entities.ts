@@ -23,16 +23,7 @@ export interface Service {
    * @default 'http'
    */
   protocol:
-    | 'grpc'
-    | 'grpcs'
-    | 'http'
-    | 'https'
-    | 'tcp'
-    | 'tls'
-    | 'tls_passthrough'
-    | 'udp'
-    | 'ws'
-    | 'wss';
+    'grpc' | 'grpcs' | 'http' | 'https' | 'tcp' | 'tls' | 'tls_passthrough' | 'udp' | 'ws' | 'wss';
   /** A string representing a host name, such as example.com. */
   host: string;
   /**
@@ -459,26 +450,10 @@ export interface Upstream {
     | null;
   /** @default 'none' */
   hash_on:
-    | 'consumer'
-    | 'cookie'
-    | 'header'
-    | 'ip'
-    | 'none'
-    | 'path'
-    | 'query_arg'
-    | 'uri_capture'
-    | null;
+    'consumer' | 'cookie' | 'header' | 'ip' | 'none' | 'path' | 'query_arg' | 'uri_capture' | null;
   /** @default 'none' */
   hash_fallback:
-    | 'consumer'
-    | 'cookie'
-    | 'header'
-    | 'ip'
-    | 'none'
-    | 'path'
-    | 'query_arg'
-    | 'uri_capture'
-    | null;
+    'consumer' | 'cookie' | 'header' | 'ip' | 'none' | 'path' | 'query_arg' | 'uri_capture' | null;
   /** A string representing an HTTP header name. */
   hash_on_header: string | null;
   /** A string representing an HTTP header name. */
@@ -612,26 +587,10 @@ export interface UpstreamInput {
     | null;
   /** @default 'none' */
   hash_on?:
-    | 'consumer'
-    | 'cookie'
-    | 'header'
-    | 'ip'
-    | 'none'
-    | 'path'
-    | 'query_arg'
-    | 'uri_capture'
-    | null;
+    'consumer' | 'cookie' | 'header' | 'ip' | 'none' | 'path' | 'query_arg' | 'uri_capture' | null;
   /** @default 'none' */
   hash_fallback?:
-    | 'consumer'
-    | 'cookie'
-    | 'header'
-    | 'ip'
-    | 'none'
-    | 'path'
-    | 'query_arg'
-    | 'uri_capture'
-    | null;
+    'consumer' | 'cookie' | 'header' | 'ip' | 'none' | 'path' | 'query_arg' | 'uri_capture' | null;
   /** A string representing an HTTP header name. */
   hash_on_header?: string | null;
   /** A string representing an HTTP header name. */

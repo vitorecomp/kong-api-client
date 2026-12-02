@@ -16,7 +16,23 @@ import { gunzipSync } from 'node:zlib';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SCRIPT_DIR, '..');
-const TSC_BIN = resolve(REPO_ROOT, 'node_modules/typescript/bin/tsc');
+const TYPECHECK_COMPILERS = [
+  {
+    packageName: 'typescript',
+    bin: resolve(REPO_ROOT, 'node_modules/typescript/bin/tsc'),
+    packageJson: resolve(REPO_ROOT, 'node_modules/typescript/package.json'),
+  },
+  {
+    packageName: 'typescript-5.8',
+    bin: resolve(REPO_ROOT, 'node_modules/typescript-5.8/bin/tsc'),
+    packageJson: resolve(REPO_ROOT, 'node_modules/typescript-5.8/package.json'),
+  },
+  {
+    packageName: 'typescript-7.0',
+    bin: resolve(REPO_ROOT, 'node_modules/typescript-7.0/bin/tsc'),
+    packageJson: resolve(REPO_ROOT, 'node_modules/typescript-7.0/package.json'),
+  },
+];
 
 const REQUIRED_TARBALL_FILES = [
   'package.json',
@@ -34,7 +50,7 @@ function isAllowedTarballPath(relPath) {
     relPath === 'LICENSE' ||
     relPath === 'NOTICE' ||
     relPath.startsWith('LICENSES/') ||
-    relPath.startsWith('dist/')
+    (relPath.startsWith('dist/') && (relPath.endsWith('.js') || relPath.endsWith('.d.ts')))
   );
 }
 
@@ -279,10 +295,19 @@ function main() {
   const pkgName = String(pkg.name);
   const pkgVersion = String(pkg.version);
 
-  if (!existsSync(TSC_BIN)) {
-    console.error(`[fail] setup — TypeScript compiler not found at ${TSC_BIN}`);
-    process.exit(1);
-  }
+  const compilers = TYPECHECK_COMPILERS.map((compiler) => {
+    if (!existsSync(compiler.bin) || !existsSync(compiler.packageJson)) {
+      console.error(
+        `[fail] setup — TypeScript compiler '${compiler.packageName}' not found at ${compiler.bin}`,
+      );
+      process.exit(1);
+    }
+    const compilerPkg = JSON.parse(readFileSync(compiler.packageJson, 'utf8'));
+    return {
+      ...compiler,
+      version: String(compilerPkg.version),
+    };
+  });
 
   const tempDir = mkdtempSync(join(tmpdir(), 'kong-api-client-pkg-'));
   const packDir = join(tempDir, 'pack');
@@ -313,6 +338,11 @@ function main() {
 
       const relPaths = entries.map((entry) => entry.slice('package/'.length));
       const relSet = new Set(relPaths);
+
+      const sourceMaps = relPaths.filter((rel) => rel.endsWith('.map'));
+      if (sourceMaps.length > 0) {
+        throw new Error(`Unexpected source map files in tarball: ${sourceMaps.join(', ')}`);
+      }
 
       const unexpected = relPaths.filter((rel) => !isAllowedTarballPath(rel));
       if (unexpected.length > 0) {
@@ -389,55 +419,63 @@ function main() {
 
     const typecheckSource = buildTypecheckSource();
 
-    runStep('ESM consumer type-check', () => {
-      writeFileSync(join(consumerDir, 'consumer.ts'), typecheckSource, 'utf8');
-      writeFileSync(
-        join(consumerDir, 'tsconfig.esm.json'),
-        `${JSON.stringify(
-          {
-            compilerOptions: {
-              target: 'ES2022',
-              module: 'NodeNext',
-              moduleResolution: 'NodeNext',
-              strict: true,
-              skipLibCheck: false,
-              noEmit: true,
-            },
-            files: ['consumer.ts'],
+    writeFileSync(join(consumerDir, 'consumer.ts'), typecheckSource, 'utf8');
+    writeFileSync(
+      join(consumerDir, 'tsconfig.esm.json'),
+      `${JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2022',
+            module: 'NodeNext',
+            moduleResolution: 'NodeNext',
+            strict: true,
+            skipLibCheck: false,
+            noEmit: true,
           },
-          null,
-          2,
-        )}\n`,
-        'utf8',
-      );
-      runCommand(process.execPath, [TSC_BIN, '-p', 'tsconfig.esm.json'], { cwd: consumerDir });
-      return 'consumer.ts compiled cleanly (skipLibCheck=false)';
-    });
+          files: ['consumer.ts'],
+        },
+        null,
+        2,
+      )}\n`,
+      'utf8',
+    );
 
-    runStep('CommonJS consumer type-check', () => {
-      writeFileSync(join(consumerDir, 'consumer.cts'), typecheckSource, 'utf8');
-      writeFileSync(
-        join(consumerDir, 'tsconfig.cjs.json'),
-        `${JSON.stringify(
-          {
-            compilerOptions: {
-              target: 'ES2022',
-              module: 'NodeNext',
-              moduleResolution: 'NodeNext',
-              strict: true,
-              skipLibCheck: false,
-              noEmit: true,
-            },
-            files: ['consumer.cts'],
+    writeFileSync(join(consumerDir, 'consumer.cts'), typecheckSource, 'utf8');
+    writeFileSync(
+      join(consumerDir, 'tsconfig.cjs.json'),
+      `${JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2022',
+            module: 'NodeNext',
+            moduleResolution: 'NodeNext',
+            strict: true,
+            skipLibCheck: false,
+            noEmit: true,
           },
-          null,
-          2,
-        )}\n`,
-        'utf8',
-      );
-      runCommand(process.execPath, [TSC_BIN, '-p', 'tsconfig.cjs.json'], { cwd: consumerDir });
-      return 'consumer.cts compiled cleanly (skipLibCheck=false)';
-    });
+          files: ['consumer.cts'],
+        },
+        null,
+        2,
+      )}\n`,
+      'utf8',
+    );
+
+    for (const compiler of compilers) {
+      runStep(`ESM consumer type-check (TypeScript ${compiler.version})`, () => {
+        runCommand(process.execPath, [compiler.bin, '-p', 'tsconfig.esm.json'], {
+          cwd: consumerDir,
+        });
+        return 'consumer.ts compiled cleanly (skipLibCheck=false)';
+      });
+
+      runStep(`CommonJS consumer type-check (TypeScript ${compiler.version})`, () => {
+        runCommand(process.execPath, [compiler.bin, '-p', 'tsconfig.cjs.json'], {
+          cwd: consumerDir,
+        });
+        return 'consumer.cts compiled cleanly (skipLibCheck=false)';
+      });
+    }
   } catch {
     process.exitCode = 1;
   } finally {
