@@ -102,6 +102,7 @@ describe('Kong.deleteAll destructive live test', () => {
     // Execute deleteAll
     const result = await kong.deleteAll({ confirm: 'delete-everything' });
 
+    expect(result.skipped).toEqual([]);
     expect(result.deleted).toEqual({
       plugins: 1,
       oauth2Tokens: 1,

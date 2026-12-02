@@ -11,7 +11,7 @@ interface EnabledPluginsResponse {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ALLOWED_ASCII_INSTANCE_CHAR_RE = /^[A-Za-z0-9._~-]$/;
+const UNESCAPED_ASCII_PART_CHAR_RE = /^[A-Za-z0-9_-]$/;
 
 /** Scope attaching a plugin to a specific service, route, and/or consumer. */
 export interface PluginScope {
@@ -49,14 +49,15 @@ export interface EnableOptions<N extends string> extends CallOptions {
   tags?: string[];
 }
 
-function sanitizeInstanceName(raw: string): string {
+function encodeInstanceNamePart(part: string): string {
   // Kong's utf8_name validator accepts ASCII [A-Za-z0-9._~-] and non-ASCII UTF-8 bytes.
-  // Replace only disallowed ASCII characters with '-'.
+  // Encode every ASCII character outside [A-Za-z0-9_-] as ~XX (uppercase hex) so that
+  // '.' remains an unambiguous part separator and the mapping is one-to-one.
   let result = '';
-  for (const ch of raw) {
+  for (const ch of part) {
     const code = ch.charCodeAt(0);
-    if (code <= 0x7f && !ALLOWED_ASCII_INSTANCE_CHAR_RE.test(ch)) {
-      result += '-';
+    if (code <= 0x7f && !UNESCAPED_ASCII_PART_CHAR_RE.test(ch)) {
+      result += `~${code.toString(16).toUpperCase().padStart(2, '0')}`;
     } else {
       result += ch;
     }
@@ -75,7 +76,7 @@ function deriveInstanceName(name: string, scope?: PluginScope): string {
   if (scope?.consumer !== undefined) {
     parts.push('consumer', scope.consumer);
   }
-  return sanitizeInstanceName(parts.join('.'));
+  return parts.map(encodeInstanceNamePart).join('.');
 }
 
 function namedRef(value: string): { id: string } | { name: string } {

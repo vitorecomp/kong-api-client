@@ -306,11 +306,14 @@ describe('live plugins: enable() and proxy behaviour', () => {
     }
   });
 
-  it('pins instance_name character rules and sanitizes rejected ASCII chars in derived names', async () => {
-    const consumerUsername = `${unique('user')}+ops@example.com`;
+  it('pins instance_name character rules and encodes derived names without collisions', async () => {
+    const userPrefix = unique('user');
+    const consumerUsername = `${userPrefix}+ops@example.com`;
+    const spaceConsumerUsername = `${userPrefix} doe`;
+    const hyphenConsumerUsername = `${userPrefix}-doe`;
     const allowedInstanceName = `${unique('inst')}.a_b-c~café`;
     const createdPluginIds: string[] = [];
-    let consumerId: string | undefined;
+    const createdConsumerIds: string[] = [];
 
     try {
       // Kong accepts ASCII alphanumerics, ., -, _, ~, and non-ASCII UTF-8 in instance_name.
@@ -348,9 +351,9 @@ describe('live plugins: enable() and proxy behaviour', () => {
         'the only accepted ascii characters are alphanumerics or ., -, _, and ~',
       );
 
-      // Consumers allow '+' and '@' in username; enable() replaces those in the derived instance_name.
+      // Consumers allow '+', '@', and '.' in username; enable() hex-encodes them in the derived instance_name.
       const consumer = await kong.consumers.create({ username: consumerUsername });
-      consumerId = consumer.id;
+      createdConsumerIds.push(consumer.id);
 
       const derived = await kong.plugins.enable('rate-limiting', {
         on: { consumer: consumerUsername },
@@ -359,8 +362,38 @@ describe('live plugins: enable() and proxy behaviour', () => {
       createdPluginIds.push(derived.id);
       expect(derived.consumer?.id).toBe(consumer.id);
       expect(derived.instance_name).toBe(
-        `rate-limiting.consumer.${consumerUsername.replace(/[+@]/g, '-')}`,
+        `rate-limiting.consumer.${userPrefix}~2Bops~40example~2Ecom`,
       );
+
+      // Consumers whose usernames differ only by space vs hyphen receive distinct plugins.
+      const spaceConsumer = await kong.consumers.create({ username: spaceConsumerUsername });
+      createdConsumerIds.push(spaceConsumer.id);
+      const hyphenConsumer = await kong.consumers.create({ username: hyphenConsumerUsername });
+      createdConsumerIds.push(hyphenConsumer.id);
+
+      const spacePlugin = await kong.plugins.enable('rate-limiting', {
+        on: { consumer: spaceConsumerUsername },
+        config: { minute: 10, policy: 'local' },
+      });
+      createdPluginIds.push(spacePlugin.id);
+      const hyphenPlugin = await kong.plugins.enable('rate-limiting', {
+        on: { consumer: hyphenConsumerUsername },
+        config: { minute: 20, policy: 'local' },
+      });
+      createdPluginIds.push(hyphenPlugin.id);
+
+      expect(spacePlugin.id).not.toBe(hyphenPlugin.id);
+      expect(spacePlugin.instance_name).toBe(`rate-limiting.consumer.${userPrefix}~20doe`);
+      expect(hyphenPlugin.instance_name).toBe(`rate-limiting.consumer.${userPrefix}-doe`);
+
+      const spacePlugins = await kong.consumers.plugins(spaceConsumer.id).all();
+      const hyphenPlugins = await kong.consumers.plugins(hyphenConsumer.id).all();
+      expect(spacePlugins).toHaveLength(1);
+      expect(spacePlugins[0]?.id).toBe(spacePlugin.id);
+      expect(spacePlugins[0]?.config).toMatchObject({ minute: 10 });
+      expect(hyphenPlugins).toHaveLength(1);
+      expect(hyphenPlugins[0]?.id).toBe(hyphenPlugin.id);
+      expect(hyphenPlugins[0]?.config).toMatchObject({ minute: 20 });
 
       // Scope by UUID also works and attaches to the same consumer.
       const byUuid = await kong.plugins.enable('response-transformer', {
@@ -374,8 +407,8 @@ describe('live plugins: enable() and proxy behaviour', () => {
       for (const id of createdPluginIds.reverse()) {
         await deleteIgnoringNotFound(() => kong.plugins.delete(id));
       }
-      if (consumerId) {
-        await deleteIgnoringNotFound(() => kong.consumers.delete(consumerId!));
+      for (const id of createdConsumerIds.reverse()) {
+        await deleteIgnoringNotFound(() => kong.consumers.delete(id));
       }
     }
   });

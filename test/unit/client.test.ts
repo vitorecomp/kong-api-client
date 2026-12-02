@@ -15,6 +15,8 @@ import {
   Singleton,
   Transport,
   VERSION,
+  collectAll,
+  paginate,
   segment,
   type Plugin,
   type Service,
@@ -109,6 +111,8 @@ describe('Kong client', () => {
     expect(typeof KongTimeoutError).toBe('function');
     expect(typeof Transport).toBe('function');
     expect(typeof segment).toBe('function');
+    expect(typeof paginate).toBe('function');
+    expect(typeof collectAll).toBe('function');
     expect(typeof Collection).toBe('function');
     expect(typeof Singleton).toBe('function');
     expect(typeof PluginCollection).toBe('function');

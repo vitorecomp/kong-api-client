@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { runDeleteAll } from '../../src/apply/delete-all.js';
 import {
   Collection,
   Kong,
   KongError,
+  KongHttpError,
   KongResources,
   Transport,
+  type DeleteAllCollection,
   type DeleteAllOptions,
+  type DeleteAllResult,
 } from '../../src/index.js';
 import { createFakeFetch } from '../support/fake-fetch.js';
 
@@ -28,8 +31,13 @@ describe('Kong.deleteAll unit tests', () => {
     }
 
     const result = await runDeleteAll(resources, { confirm: 'delete-everything' });
+    expectTypeOf(result).toEqualTypeOf<DeleteAllResult>();
+    expectTypeOf(result.deleted).toEqualTypeOf<Record<DeleteAllCollection, number>>();
+    expectTypeOf(result.skipped).toEqualTypeOf<DeleteAllCollection[]>();
     expect(Object.keys(result.deleted).sort()).toEqual(collectionProps);
+    expect(result.skipped).toEqual([]);
   });
+
   it('throws KongError before making any request when confirmation is missing or wrong', async () => {
     const fake = createFakeFetch();
     const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
@@ -82,27 +90,30 @@ describe('Kong.deleteAll unit tests', () => {
     const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
     const result = await kong.deleteAll({ confirm: 'delete-everything' });
 
-    expect(result.deleted).toEqual({
-      plugins: 3,
-      oauth2Tokens: 1,
-      routes: 1,
-      services: 1,
-      snis: 0,
-      upstreams: 0,
-      acls: 0,
-      basicAuths: 0,
-      hmacAuths: 0,
-      jwts: 0,
-      keyAuths: 0,
-      oauth2: 0,
-      consumers: 0,
-      keys: 0,
-      keySets: 0,
-      certificates: 0,
-      caCertificates: 0,
-      vaults: 0,
-      sessions: 0,
-      acmeStorage: 0,
+    expect(result).toEqual({
+      deleted: {
+        plugins: 3,
+        oauth2Tokens: 1,
+        routes: 1,
+        services: 1,
+        snis: 0,
+        upstreams: 0,
+        acls: 0,
+        basicAuths: 0,
+        hmacAuths: 0,
+        jwts: 0,
+        keyAuths: 0,
+        oauth2: 0,
+        consumers: 0,
+        keys: 0,
+        keySets: 0,
+        certificates: 0,
+        caCertificates: 0,
+        vaults: 0,
+        sessions: 0,
+        acmeStorage: 0,
+      },
+      skipped: [],
     });
 
     const paths = fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`);
@@ -111,5 +122,154 @@ describe('Kong.deleteAll unit tests', () => {
     expect(paths.indexOf('GET /keys')).toBeLessThan(paths.indexOf('GET /key-sets'));
     expect(paths.indexOf('GET /acls')).toBeLessThan(paths.indexOf('GET /consumers'));
     expect(paths.indexOf('GET /snis')).toBeLessThan(paths.indexOf('GET /certificates'));
+  });
+
+  it('skips collections whose list endpoint answers 404 and reports them in skipped', async () => {
+    const fake = createFakeFetch();
+    const skippedPaths = new Set([
+      '/oauth2_tokens',
+      '/acls',
+      '/basic-auths',
+      '/hmac-auths',
+      '/jwts',
+      '/oauth2',
+      '/sessions',
+      '/acme_storage',
+    ]);
+    const deletedPaths = new Set<string>();
+
+    for (let i = 0; i < 25; i += 1) {
+      fake.handler((req) => {
+        const pathname = new URL(req.url).pathname;
+        if (req.method === 'GET' && skippedPaths.has(pathname)) {
+          return new Response(JSON.stringify({ message: 'Not found' }), {
+            status: 404,
+            statusText: 'Not Found',
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (req.method === 'GET' && pathname === '/services' && !deletedPaths.has('/services/s1')) {
+          return new Response(JSON.stringify({ data: [{ id: 's1' }], next: null }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (req.method === 'DELETE') {
+          deletedPaths.add(pathname);
+          return new Response(null, { status: 204 });
+        }
+        return new Response(JSON.stringify({ data: [], next: null }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      });
+    }
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const result = await kong.deleteAll({ confirm: 'delete-everything' });
+
+    expect(result.deleted.services).toBe(1);
+    expect(result.deleted.oauth2Tokens).toBe(0);
+    expect(result.deleted.acmeStorage).toBe(0);
+    expect(result.skipped).toEqual([
+      'oauth2Tokens',
+      'acls',
+      'basicAuths',
+      'hmacAuths',
+      'jwts',
+      'oauth2',
+      'sessions',
+      'acmeStorage',
+    ]);
+  });
+
+  it('rethrows non-404 errors from collection list calls', async () => {
+    const fake = createFakeFetch()
+      .json({ data: [], next: null })
+      .json({ message: 'Internal Server Error' }, 500, { statusText: 'Internal Server Error' });
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    await expect(kong.deleteAll({ confirm: 'delete-everything' })).rejects.toMatchObject({
+      name: 'KongHttpError',
+      status: 500,
+    });
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it('throws KongError instead of looping when a deleted entity keeps reappearing', async () => {
+    const fake = createFakeFetch()
+      .json({ data: [{ id: 'stuck-1' }], next: null })
+      .empty(204)
+      .json({ data: [{ id: 'stuck-1' }], next: null });
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const promise = kong.deleteAll({ confirm: 'delete-everything' });
+
+    await expect(promise).rejects.toBeInstanceOf(KongError);
+    await expect(promise).rejects.not.toBeInstanceOf(KongHttpError);
+    expect(fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
+      'GET /plugins',
+      'DELETE /plugins/stuck-1',
+      'GET /plugins',
+    ]);
+  });
+
+  it('skips already-deleted items on a subsequent page and throws once no new items remain', async () => {
+    const fake = createFakeFetch()
+      .json({ data: [{ id: 'stuck-1' }, { id: 'ok-1' }], next: null })
+      .empty(204)
+      .empty(204)
+      .json({ data: [{ id: 'stuck-1' }, { id: 'ok-2' }], next: null })
+      .empty(204)
+      .json({ data: [{ id: 'stuck-1' }], next: null });
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    await expect(kong.deleteAll({ confirm: 'delete-everything' })).rejects.toThrow(KongError);
+    expect(fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
+      'GET /plugins',
+      'DELETE /plugins/stuck-1',
+      'DELETE /plugins/ok-1',
+      'GET /plugins',
+      'DELETE /plugins/ok-2',
+      'GET /plugins',
+    ]);
+  });
+
+  it('forwards AbortSignal to list and delete requests and stops immediately when aborted', async () => {
+    // 1. Pre-aborted signal sends zero requests and rethrows the exact reason
+    {
+      const fake = createFakeFetch();
+      const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+      const controller = new AbortController();
+      const reason = new Error('pre-aborted deleteAll');
+      controller.abort(reason);
+
+      await expect(
+        kong.deleteAll({ confirm: 'delete-everything', signal: controller.signal }),
+      ).rejects.toBe(reason);
+      expect(fake.requests).toHaveLength(0);
+    }
+
+    // 2. Aborting mid-run stops before the next delete request
+    {
+      const controller = new AbortController();
+      const reason = new Error('aborted mid-run');
+      const fake = createFakeFetch()
+        .json({ data: [{ id: 'p1' }, { id: 'p2' }], next: null })
+        .handler(() => {
+          controller.abort(reason);
+          return new Response(null, { status: 204 });
+        });
+
+      const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+      await expect(
+        kong.deleteAll({ confirm: 'delete-everything', signal: controller.signal }),
+      ).rejects.toBe(reason);
+
+      expect(fake.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
+        'GET /plugins',
+        'DELETE /plugins/p1',
+      ]);
+    }
   });
 });

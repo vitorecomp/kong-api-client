@@ -1,3 +1,4 @@
+import { KongHttpError } from '../errors.js';
 import type { CallOptions, Transport } from '../transport.js';
 
 /** Current declarative configuration returned by `GET /config` on a DB-less Kong node. */
@@ -9,7 +10,7 @@ export interface DeclarativeConfigResponse {
 
 /** Options for loading declarative configuration via `POST /config`. */
 export interface LoadConfigOptions extends CallOptions {
-  /** When `true`, sends `check_hash=1` so Kong responds with `304` when unchanged. */
+  /** When `true`, sends `check_hash=1` so {@link ConfigApi.load} resolves to `undefined` when Kong responds with `304 Not Modified`. */
   checkHash?: boolean;
   /** When `true`, sends `flatten_errors=1` for flattened validation error payloads. */
   flattenErrors?: boolean;
@@ -39,11 +40,12 @@ export class ConfigApi {
   /**
    * Replaces the active declarative configuration (`POST /config`). DB-less mode only.
    * Accepts either a YAML/JSON configuration string or a declarative config object.
+   * Resolves to `undefined` when Kong responds with `304 Not Modified` (unchanged under `checkHash: true`).
    */
-  load(
+  async load(
     config: string | Record<string, unknown>,
     options?: LoadConfigOptions,
-  ): Promise<LoadedConfig> {
+  ): Promise<LoadedConfig | undefined> {
     const query: Record<string, string | number | boolean | undefined> | undefined =
       options?.checkHash !== undefined || options?.flattenErrors !== undefined
         ? {
@@ -53,12 +55,26 @@ export class ConfigApi {
           }
         : undefined;
 
-    return this.transport.request<LoadedConfig>({
-      method: 'POST',
-      path: '/config',
-      query,
-      body: typeof config === 'string' ? { config } : config,
-      signal: options?.signal,
-    });
+    const body =
+      typeof config === 'string'
+        ? { config }
+        : options?.checkHash
+          ? { config: JSON.stringify(config) }
+          : config;
+
+    try {
+      return await this.transport.request<LoadedConfig>({
+        method: 'POST',
+        path: '/config',
+        query,
+        body,
+        signal: options?.signal,
+      });
+    } catch (error) {
+      if (error instanceof KongHttpError && error.status === 304) {
+        return undefined;
+      }
+      throw error;
+    }
   }
 }

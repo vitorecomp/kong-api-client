@@ -13,7 +13,7 @@ export {
 } from './errors.js';
 
 export type { ApplyChange, ApplyConfig, ApplyOptions, ApplyResult } from './apply/apply.js';
-export type { DeleteAllOptions, DeleteAllResult } from './apply/delete-all.js';
+export type { DeleteAllCollection, DeleteAllOptions, DeleteAllResult } from './apply/delete-all.js';
 
 export {
   Transport,
@@ -24,7 +24,7 @@ export {
   type RequestOptions,
 } from './transport.js';
 
-export type { ListParams, Page, TagFilter } from './pagination.js';
+export { collectAll, paginate, type ListParams, type Page, type TagFilter } from './pagination.js';
 
 export { Collection, Singleton, type Patch } from './resource.js';
 export { PluginCollection } from './plugin-collection.js';

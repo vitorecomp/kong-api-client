@@ -1,13 +1,14 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  Kong,
   collectAll,
-  formatTagFilter,
   paginate,
-  toListQuery,
   type ListParams,
   type Page,
   type TagFilter,
-} from '../../src/pagination.js';
+} from '../../src/index.js';
+import { formatTagFilter, toListQuery } from '../../src/pagination.js';
+import { createFakeFetch } from '../support/fake-fetch.js';
 
 describe('formatTagFilter', () => {
   it('sends a string tag filter as-is', () => {
@@ -98,6 +99,27 @@ describe('paginate and collectAll', () => {
 
     expect(items).toEqual([10, 11]);
     expect(fetchCount).toBe(1);
+  });
+
+  it('works with single-page Kong endpoints such as kong.tags.list()', async () => {
+    const fake = createFakeFetch()
+      .json({
+        data: [{ tag: 'env:prod', entity_name: 'services', entity_id: 's1' }],
+        offset: 'tok-1',
+      })
+      .json({
+        data: [{ tag: 'env:prod', entity_name: 'routes', entity_id: 'r1' }],
+        next: null,
+      });
+
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const tags = await collectAll(paginate((params) => kong.tags.list(params), { size: 1 }));
+
+    expect(tags.map((entry) => entry.entity_id)).toEqual(['s1', 'r1']);
+    expect(fake.requests.map((r) => r.url)).toEqual([
+      'http://localhost:8001/tags?size=1',
+      'http://localhost:8001/tags?size=1&offset=tok-1',
+    ]);
   });
 
   it('exposes accurate public pagination types', () => {

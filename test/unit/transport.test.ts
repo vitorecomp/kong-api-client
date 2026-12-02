@@ -1,6 +1,9 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  Kong,
   KongConnectionError,
   KongError,
   KongHttpError,
@@ -55,10 +58,32 @@ describe('segment', () => {
     expect(segment('a b/c')).toBe('a%20b%2Fc');
     expect(segment('a?b#c%d')).toBe('a%3Fb%23c%25d');
     expect(segment('my-service_1.0')).toBe('my-service_1.0');
+    expect(segment('...')).toBe('...');
+    expect(segment('.hidden')).toBe('.hidden');
+    expect(segment('a..b')).toBe('a..b');
   });
 
-  it('throws KongError for an empty value', () => {
+  it('throws KongError for an empty string, dot segments, and non-strings', () => {
     expect(() => segment('')).toThrow(KongError);
+    expect(() => segment('.')).toThrow(KongError);
+    expect(() => segment('..')).toThrow(KongError);
+    expect(() => segment(undefined as unknown as string)).toThrow(KongError);
+    expect(() => segment(null as unknown as string)).toThrow(KongError);
+    expect(() => segment(123 as unknown as string)).toThrow(KongError);
+    expect(() => segment({} as unknown as string)).toThrow(KongError);
+  });
+
+  it('rejects dot segments and non-string keys in client calls without sending a request', async () => {
+    const fake = createFakeFetch();
+    const kong = new Kong({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+
+    await expect(kong.services.get('.')).rejects.toThrow(KongError);
+    await expect(kong.services.get('..')).rejects.toThrow(KongError);
+    await expect(kong.services.get(undefined as unknown as string)).rejects.toThrow(KongError);
+    expect(() => kong.services.routes('..')).toThrow(KongError);
+    expect(() => kong.consumers.keyAuth('.')).toThrow(KongError);
+    expect(() => kong.services.routes(123 as unknown as string)).toThrow(KongError);
+    expect(fake.requests).toHaveLength(0);
   });
 });
 
@@ -69,6 +94,50 @@ describe('Transport constructor', () => {
     expect(() => new Transport({ adminUrl: '   ' })).toThrow(KongError);
     expect(() => new Transport({ adminUrl: 'not-a-valid-url' })).toThrow(KongError);
     expect(() => new Transport({ adminUrl: undefined as unknown as string })).toThrow(KongError);
+  });
+
+  it('rejects non-http(s) schemes and URLs with credentials without leaking the URL', () => {
+    const rejectedInputs: Array<{ input: string | URL; secrets: string[] }> = [
+      { input: 'localhost:8001', secrets: ['localhost:8001', 'localhost', '8001'] },
+      { input: 'ftp://kong.internal:8001', secrets: ['ftp://', 'kong.internal', '8001'] },
+      { input: 'file:///etc/passwd', secrets: ['file:///etc/passwd', '/etc/passwd'] },
+      { input: 'ws://kong.internal:8001', secrets: ['ws://', 'kong.internal'] },
+      {
+        input: new URL('ftp://kong.internal:8001/admin'),
+        secrets: ['ftp://', 'kong.internal', '/admin'],
+      },
+      {
+        input: 'http://alice-user:super-secret-pass@kong.internal:8001',
+        secrets: ['alice-user', 'super-secret-pass', 'kong.internal'],
+      },
+      {
+        input: 'https://only-user@kong.internal:8444',
+        secrets: ['only-user', 'kong.internal'],
+      },
+      {
+        input: 'http://:only-pass@kong.internal:8001',
+        secrets: ['only-pass', 'kong.internal'],
+      },
+      {
+        input: new URL('http://alice-user:super-secret-pass@kong.internal:8001/prefix'),
+        secrets: ['alice-user', 'super-secret-pass', 'kong.internal', '/prefix'],
+      },
+      {
+        input: 'http://alice-user:super-secret-pass@:badport',
+        secrets: ['alice-user', 'super-secret-pass', 'badport'],
+      },
+    ];
+
+    for (const { input, secrets } of rejectedInputs) {
+      let thrown: unknown;
+      try {
+        new Transport({ adminUrl: input });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(KongError);
+      assertNoSecretInError(thrown, secrets);
+    }
   });
 
   it('throws KongError when timeoutMs is negative or non-finite', () => {
@@ -595,5 +664,112 @@ describe('Transport errors, timeouts, aborts, and secret redaction', () => {
     expect(result).toEqual({ status: 'ok' });
     expect(fake.requests).toHaveLength(1);
     expect(fake.requests[0]!.url).toBe('http://localhost:8001/status');
+  });
+});
+
+async function startTestServer(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => {
+          if (error) {
+            reject(error);
+          } else {
+            resolve();
+          }
+        });
+      }),
+  };
+}
+
+describe('Transport redirect handling', () => {
+  it('sets redirect: "manual" by default and surfaces 301 as KongHttpError', async () => {
+    const seenRedirects: Array<RequestInit['redirect']> = [];
+    const fake = createFakeFetch().handler((_req, init) => {
+      seenRedirects.push(init?.redirect);
+      return new Response(null, {
+        status: 301,
+        statusText: 'Moved Permanently',
+        headers: { location: 'https://other.example.com/steal' },
+      });
+    });
+
+    const transport = new Transport({ adminUrl: 'http://localhost:8001', fetch: fake.fetch });
+    const error = await captureError(transport.request({ path: '/services' }), KongHttpError);
+
+    expect(seenRedirects).toEqual(['manual']);
+    expect(error.status).toBe(301);
+    expect(error.method).toBe('GET');
+    expect(error.path).toBe('/services');
+    expect(error.message).toBe('301 Moved Permanently (GET /services)');
+  });
+
+  it('sets redirect: "follow" when followRedirects is true', async () => {
+    const seenRedirects: Array<RequestInit['redirect']> = [];
+    const fake = createFakeFetch().handler((_req, init) => {
+      seenRedirects.push(init?.redirect);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const transport = new Transport({
+      adminUrl: 'http://localhost:8001',
+      followRedirects: true,
+      fetch: fake.fetch,
+    });
+    await expect(transport.request({ path: '/services' })).resolves.toEqual({ ok: true });
+    expect(seenRedirects).toEqual(['follow']);
+  });
+
+  it('does not follow cross-origin redirects or forward auth headers unless followRedirects is true', async () => {
+    const receivedByTarget: Array<{
+      url: string | undefined;
+      token: string | string[] | undefined;
+    }> = [];
+    const targetServer = await startTestServer((req, res) => {
+      receivedByTarget.push({ url: req.url, token: req.headers['kong-admin-token'] });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ redirected: true }));
+    });
+    const redirectServer = await startTestServer((_req, res) => {
+      res.writeHead(301, { Location: `${targetServer.url}/target` });
+      res.end();
+    });
+
+    try {
+      const strictTransport = new Transport({
+        adminUrl: redirectServer.url,
+        headers: { 'Kong-Admin-Token': 'secret-token' },
+      });
+      const error = await captureError(
+        strictTransport.request({ path: '/services' }),
+        KongHttpError,
+      );
+      expect(error.status).toBe(301);
+      expect(receivedByTarget).toHaveLength(0);
+
+      const followingTransport = new Transport({
+        adminUrl: redirectServer.url,
+        headers: { 'Kong-Admin-Token': 'secret-token' },
+        followRedirects: true,
+      });
+      await expect(followingTransport.request({ path: '/services' })).resolves.toEqual({
+        redirected: true,
+      });
+      expect(receivedByTarget).toHaveLength(1);
+    } finally {
+      await redirectServer.close();
+      await targetServer.close();
+    }
   });
 });

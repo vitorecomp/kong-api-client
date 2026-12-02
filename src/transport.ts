@@ -17,6 +17,8 @@ export interface KongOptions {
     Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>);
   /** Per-request timeout in milliseconds. Default `30000`. `0` disables the timeout. */
   timeoutMs?: number;
+  /** Whether to follow HTTP redirects. Default `false` (`redirect: 'manual'`), surfacing 3xx responses as {@link KongHttpError} without forwarding headers. */
+  followRedirects?: boolean;
   /** `fetch` implementation to use. Default: `globalThis.fetch`. */
   fetch?: typeof globalThis.fetch;
 }
@@ -46,10 +48,19 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
-/** Encodes one path segment. Throws {@link KongError} for an empty value. */
+/**
+ * Encodes one path segment.
+ * Throws {@link KongError} for a non-string, an empty string, or the dot segments `.` and `..`.
+ */
 export function segment(value: string): string {
+  if (typeof value !== 'string') {
+    throw new KongError('Path segment must be a string');
+  }
   if (value.length === 0) {
     throw new KongError('Path segment must not be empty');
+  }
+  if (value === '.' || value === '..') {
+    throw new KongError(`Path segment must not be "${value}"`);
   }
   return encodeURIComponent(value);
 }
@@ -65,11 +76,18 @@ function normalizeAdminUrl(adminUrl: string | URL): string {
     }
     try {
       parsed = new URL(trimmed);
-    } catch (error) {
-      throw new KongError('adminUrl must be a valid URL', { cause: error });
+    } catch {
+      throw new KongError('adminUrl must be a valid URL');
     }
   } else {
     throw new KongError('adminUrl is required');
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new KongError('adminUrl must use the http: or https: protocol');
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new KongError('adminUrl must not include a username or password');
   }
 
   parsed.search = '';
@@ -148,6 +166,7 @@ export class Transport {
   private readonly baseUrl: string;
   private readonly headers: KongOptions['headers'];
   private readonly timeoutMs: number;
+  private readonly followRedirects: boolean;
   private readonly fetchImpl?: typeof globalThis.fetch;
 
   constructor(options: KongOptions) {
@@ -161,6 +180,7 @@ export class Transport {
       throw new KongError('timeoutMs must be a non-negative finite number');
     }
     this.timeoutMs = timeoutMs;
+    this.followRedirects = options.followRedirects ?? false;
     this.headers = options.headers;
     this.fetchImpl = options.fetch;
   }
@@ -189,6 +209,7 @@ export class Transport {
     const init: RequestInit = {
       method,
       headers,
+      redirect: this.followRedirects ? 'follow' : 'manual',
     };
     if (hasBody) {
       init.body = JSON.stringify(options.body);

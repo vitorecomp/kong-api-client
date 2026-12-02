@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { KongError } from '../../src/errors.js';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { KongError, KongHttpError } from '../../src/errors.js';
 import type { Page } from '../../src/pagination.js';
 import { CacheApi } from '../../src/special/cache.js';
 import {
@@ -179,13 +179,51 @@ describe('ConfigApi', () => {
     const url2 = new URL(fake.requests[2]!.url);
     expect(url2.searchParams.get('check_hash')).toBe('0');
     expect(url2.searchParams.get('flatten_errors')).toBe('0');
+    expect(fake.requests[2]!.json).toEqual(objectPayload);
 
     const url3 = new URL(fake.requests[3]!.url);
     expect(url3.searchParams.get('check_hash')).toBe('1');
     expect(url3.searchParams.has('flatten_errors')).toBe(false);
+    expect(fake.requests[3]!.json).toEqual({ config: JSON.stringify(objectPayload) });
 
     const url4 = new URL(fake.requests[4]!.url);
     expect(url4.searchParams.has('check_hash')).toBe(false);
     expect(url4.searchParams.get('flatten_errors')).toBe('1');
+    expect(fake.requests[4]!.json).toEqual(objectPayload);
+  });
+
+  it('resolves undefined on 304 Not Modified and rethrows other HTTP errors', async () => {
+    const { fake, transport } = makeTransport();
+    const config = new ConfigApi(transport);
+    fake
+      .empty(304, { statusText: 'Not Modified' })
+      .empty(304, { statusText: 'Not Modified' })
+      .json({ message: 'invalid config' }, 400, { statusText: 'Bad Request' });
+
+    const yamlResult = await config.load('_format_version: "3.0"\n', { checkHash: true });
+    expectTypeOf(yamlResult).toEqualTypeOf<LoadedConfig | undefined>();
+    expect(yamlResult).toBeUndefined();
+
+    const objPayload = { _format_version: '3.0', services: [] };
+    const objResult = await config.load(objPayload, { checkHash: true });
+    expect(objResult).toBeUndefined();
+    expect(fake.requests[1]!.json).toEqual({ config: JSON.stringify(objPayload) });
+
+    const err = await config.load(objPayload, { checkHash: true }).catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(KongHttpError);
+    expect(err).toMatchObject({ status: 400 });
+  });
+
+  it('forwards AbortSignal in config.load and rejects without sending a request when pre-aborted', async () => {
+    const { fake, transport } = makeTransport();
+    const config = new ConfigApi(transport);
+    const controller = new AbortController();
+    const reason = new Error('config load aborted');
+    controller.abort(reason);
+
+    await expect(
+      config.load({ _format_version: '3.0' }, { checkHash: true, signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(fake.requests).toHaveLength(0);
   });
 });

@@ -132,30 +132,68 @@ describe('PluginsApi', () => {
     });
   });
 
-  it('sanitizes only Kong-rejected ASCII characters in derived instance names while keeping .-_~ and UTF-8', async () => {
+  it('encodes derived instance names with one-to-one ~XX hex escapes while keeping non-ASCII UTF-8', async () => {
     const { fake, plugins } = makePluginsApi();
-    fake.json({ id: '1' }).json({ id: '2' });
+    fake.json({ id: '1' }).json({ id: '2' }).json({ id: '3' }).json({ id: '4' }).json({ id: '5' });
 
     await plugins.enable('rate-limiting', {
-      on: { consumer: 'alice+ops@example.com:team/1 ok_~' },
+      on: { consumer: 'john doe' },
+    });
+    await plugins.enable('rate-limiting', {
+      on: { consumer: 'john-doe' },
+    });
+    await plugins.enable('cors', {
+      on: { service: 'billing-pool.internal' },
+    });
+    await plugins.enable('rate-limiting', {
+      on: { consumer: 'alice+ops@example.com:team/1 ok_~\t' },
     });
     await plugins.enable('rate-limiting', {
       on: { consumer: 'café_日本語~1.2-3' },
     });
 
-    const expectedSanitized = 'rate-limiting.consumer.alice-ops-example.com-team-1-ok_~';
     expect(fake.requests[0]).toMatchObject({
       method: 'PUT',
-      url: `http://localhost:8001/plugins/${expectedSanitized}`,
+      url: 'http://localhost:8001/plugins/rate-limiting.consumer.john~20doe',
       json: {
         name: 'rate-limiting',
-        instance_name: expectedSanitized,
-        consumer: { username: 'alice+ops@example.com:team/1 ok_~' },
+        instance_name: 'rate-limiting.consumer.john~20doe',
+        consumer: { username: 'john doe' },
+      },
+    });
+    expect(fake.requests[1]).toMatchObject({
+      method: 'PUT',
+      url: 'http://localhost:8001/plugins/rate-limiting.consumer.john-doe',
+      json: {
+        name: 'rate-limiting',
+        instance_name: 'rate-limiting.consumer.john-doe',
+        consumer: { username: 'john-doe' },
+      },
+    });
+    expect(fake.requests[2]).toMatchObject({
+      method: 'PUT',
+      url: 'http://localhost:8001/plugins/cors.service.billing-pool~2Einternal',
+      json: {
+        name: 'cors',
+        instance_name: 'cors.service.billing-pool~2Einternal',
+        service: { name: 'billing-pool.internal' },
       },
     });
 
-    const expectedUtf8 = 'rate-limiting.consumer.café_日本語~1.2-3';
-    expect(fake.requests[1]).toMatchObject({
+    const expectedEncoded =
+      'rate-limiting.consumer.alice~2Bops~40example~2Ecom~3Ateam~2F1~20ok_~7E~09';
+    expect(fake.requests[3]).toMatchObject({
+      method: 'PUT',
+      url: `http://localhost:8001/plugins/${expectedEncoded}`,
+      json: {
+        name: 'rate-limiting',
+        instance_name: expectedEncoded,
+        consumer: { username: 'alice+ops@example.com:team/1 ok_~\t' },
+      },
+    });
+
+    const expectedUtf8 = 'rate-limiting.consumer.café_日本語~7E1~2E2-3';
+    expect(fake.requests[4]).toMatchObject({
       method: 'PUT',
       url: `http://localhost:8001/plugins/${encodeURIComponent(expectedUtf8)}`,
       json: {
@@ -164,6 +202,46 @@ describe('PluginsApi', () => {
         consumer: { username: 'café_日本語~1.2-3' },
       },
     });
+  });
+
+  it('never produces colliding derived instance names for distinct plugin names or scopes', async () => {
+    const cases: Array<{
+      name: string;
+      on?: { service?: string; route?: string; consumer?: string };
+    }> = [
+      { name: 'rate-limiting' },
+      { name: 'rate-limiting', on: { service: 'billing' } },
+      { name: 'rate-limiting', on: { consumer: 'john doe' } },
+      { name: 'rate-limiting', on: { consumer: 'john-doe' } },
+      { name: 'rate-limiting', on: { consumer: 'john~20doe' } },
+      { name: 'rate-limiting', on: { consumer: 'a@b.com' } },
+      { name: 'rate-limiting', on: { consumer: 'a-b.com' } },
+      { name: 'rate-limiting', on: { consumer: 'a-b-com' } },
+      { name: 'rate-limiting', on: { service: 'a.route.b' } },
+      { name: 'rate-limiting', on: { service: 'a', route: 'b' } },
+      { name: 'rate-limiting', on: { service: 'a.consumer.b' } },
+      { name: 'rate-limiting', on: { service: 'a', consumer: 'b' } },
+      { name: 'rate-limiting', on: { route: 'a.consumer.b' } },
+      { name: 'rate-limiting', on: { route: 'a', consumer: 'b' } },
+      { name: 'rate-limiting.service.billing' },
+      { name: 'rate-limiting', on: { service: '' } },
+    ];
+
+    const { fake, plugins } = makePluginsApi();
+    for (let i = 0; i < cases.length; i += 1) {
+      fake.json({ id: `p-${i}` });
+    }
+
+    for (const entry of cases) {
+      await plugins.enable(entry.name, { on: entry.on });
+    }
+
+    const derivedNames = fake.requests.map((req) => {
+      const body = req.json as { instance_name: string };
+      return body.instance_name;
+    });
+
+    expect(new Set(derivedNames).size).toBe(cases.length);
   });
 
   it('passes explicit instanceName, enabled, protocols, tags, config, and signal through', async () => {
@@ -203,10 +281,12 @@ describe('PluginsApi', () => {
     expect(fake.requests[0]?.signal).toBeDefined();
   });
 
-  it('rejects empty explicit instanceName without sending a request', async () => {
+  it('rejects empty or dot-segment explicit instanceName without sending a request', async () => {
     const { fake, plugins } = makePluginsApi();
 
     await expect(plugins.enable('cors', { instanceName: '' })).rejects.toThrow(KongError);
+    await expect(plugins.enable('cors', { instanceName: '.' })).rejects.toThrow(KongError);
+    await expect(plugins.enable('cors', { instanceName: '..' })).rejects.toThrow(KongError);
     expect(fake.requests).toHaveLength(0);
   });
 

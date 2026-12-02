@@ -90,11 +90,16 @@ describe('live special: tags, cache, and declarative config endpoints', () => {
       expect(typeof initial.config).toBe('string');
       expect(initial.config).toContain('_format_version');
 
-      const loadedObj = await dbless.config.load({
+      const objConfig = {
         _format_version: '3.0',
         services: [{ name: objServiceName, url: `${env.upstreamInternalUrl}/echo` }],
-      });
+      };
+      const loadedObj = await dbless.config.load(objConfig, { checkHash: true });
+      expect(loadedObj).toBeDefined();
       expect(typeof loadedObj).toBe('object');
+
+      const unchangedObj = await dbless.config.load(objConfig, { checkHash: true });
+      expect(unchangedObj).toBeUndefined();
 
       const afterObj = await dbless.services.list();
       expect(afterObj.data.some((svc) => svc.name === objServiceName)).toBe(true);
@@ -103,7 +108,12 @@ describe('live special: tags, cache, and declarative config endpoints', () => {
       expect(exported.config).toContain(objServiceName);
 
       const yamlConfig = `_format_version: "3.0"\nservices:\n  - name: ${yamlServiceName}\n    url: ${env.upstreamInternalUrl}/echo\n`;
-      await dbless.config.load(yamlConfig);
+      const loadedYaml = await dbless.config.load(yamlConfig, { checkHash: true });
+      expect(loadedYaml).toBeDefined();
+      expect(typeof loadedYaml).toBe('object');
+
+      const unchangedYaml = await dbless.config.load(yamlConfig, { checkHash: true });
+      expect(unchangedYaml).toBeUndefined();
 
       const afterYaml = await dbless.services.list();
       expect(afterYaml.data.some((svc) => svc.name === yamlServiceName)).toBe(true);
