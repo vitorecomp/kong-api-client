@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://vitorecomp.github.io/kong-api-client/
+    about: Browse guides, API reference, and plugin documentation.

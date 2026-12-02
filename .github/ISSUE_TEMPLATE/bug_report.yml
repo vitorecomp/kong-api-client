@@ -1,0 +1,74 @@
+name: Bug report
+description: Report an unexpected error, wrong type, or mismatch with the Kong Admin API.
+title: '[Bug]: '
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please redact any Kong Admin API tokens, passwords, or private keys before submitting.
+        For security vulnerabilities, report them privately via GitHub Security Advisories instead of opening a public issue.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: A small snippet that reproduces the issue.
+      placeholder: |
+        import { Kong } from 'kong-api-client';
+
+        const kong = new Kong({ adminUrl: 'http://localhost:8001' });
+      render: typescript
+    validations:
+      required: true
+
+  - type: input
+    id: package-version
+    attributes:
+      label: kong-api-client version
+      placeholder: e.g. 3.0.0-rc.1
+    validations:
+      required: true
+
+  - type: input
+    id: kong-version
+    attributes:
+      label: Kong Gateway edition and version
+      placeholder: e.g. Kong OSS 3.9.5 or Kong Gateway 3.14.0.18
+    validations:
+      required: true
+
+  - type: input
+    id: node-version
+    attributes:
+      label: Node.js version
+      placeholder: e.g. 22.12.0 or 24.x
+    validations:
+      required: true
+
+  - type: input
+    id: typescript-version
+    attributes:
+      label: TypeScript version
+      description: If using TypeScript.
+      placeholder: e.g. 6.0.3
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or stack trace
+      description: Paste any relevant error output, with credentials and secrets redacted.
+      render: shell
+    validations:
+      required: false

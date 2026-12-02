@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest a new capability, Kong Admin API feature, or ergonomics improvement.
+title: '[Feature]: '
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish with Kong Gateway that is difficult or not supported today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or behavior
+      description: Describe how you would like this to work. Short code examples are helpful.
+    validations:
+      required: true
+
+  - type: input
+    id: kong-version
+    attributes:
+      label: Kong Gateway edition and version
+      description: Which Kong Gateway edition and version this relates to, if applicable.
+      placeholder: e.g. Kong OSS 3.9.5, Kong Gateway 3.14.x
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you have considered.
+    validations:
+      required: false
