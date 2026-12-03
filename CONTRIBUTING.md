@@ -120,7 +120,16 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) with small, foc
 
 ## Cutting a release
 
-1. Update the version in `package.json`, `src/index.ts` (`VERSION`), and `CHANGELOG.md`.
+1. Update the version in `package.json`, `package-lock.json`, `src/index.ts` (`VERSION`), and `CHANGELOG.md` (move the `[Unreleased]` notes under a `## [<version>] - <date>` heading; the publish workflow uses that section as the GitHub Release notes).
 2. Run `npm run check`, `npm run build`, `npm run test:package`, `npm run docs`, `npm run docs:check`, and `npm run test:live` against both `oss-3.9` and `ee-3.14`.
-3. Commit the release preparation, push to `master`, create an annotated tag `v<version>` matching `package.json`, and publish a GitHub Release for that tag.
-4. `.github/workflows/publish.yml` first runs the full CI workflow (`.github/workflows/ci.yml`, including all Node checks and both live Kong targets). Once CI passes, the `publish` job runs in the `npm` GitHub environment (where repository settings can require manual approval), verifies that the tag matches `package.json`, runs `npm run check`, `npm run build`, and `npm run test:package`, and publishes to npm with `--provenance --access public` (using the `next` dist-tag for pre-release versions such as `3.0.0-rc.1`).
+3. Optionally, run the **Publish** workflow manually from the Actions tab (`gh workflow run publish.yml --ref master`). A manual run is a dry run: it runs every check and `npm publish --dry-run`, but publishes nothing.
+4. Commit the release preparation, push to `master`, then create and push an annotated tag `v<version>` matching `package.json`:
+
+   ```bash
+   git tag -a v<version> -m "v<version>"
+   git push origin v<version>
+   ```
+
+5. Pushing the tag starts `.github/workflows/publish.yml`. It first runs the full CI workflow (`.github/workflows/ci.yml`, including all Node checks and both live Kong targets). Once CI passes, the `publish` job runs in the `npm` GitHub environment (where repository settings can require manual approval), verifies that the tag matches `package.json` and points to a commit on `master`, runs `npm run check`, `npm run build`, and `npm run test:package`, and publishes to npm with `--provenance --access public` (using the `next` dist-tag for pre-release versions such as `3.0.0-rc.1` and `latest` otherwise). Finally, the `release` job creates the GitHub Release for the tag.
+
+Publishing authenticates through [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers), so the repository stores no npm token. The trusted publisher for `kong-api-client` on npmjs.com must list repository `vitorecomp/kong-api-client`, workflow `publish.yml`, and environment `npm`.
