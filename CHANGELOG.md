@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-02
+
+### Changed
+
+- Rewrote the README for a faster first read: install command and a runnable example up front, a comparison with calling the Admin API by hand, feature highlights with compile-checked examples, a configuration section, and a compact compatibility table, with plugin lists and caveats moved into collapsible sections.
+
 ## [3.0.0] - 2026-12-02
 
 ### Added
@@ -45,5 +51,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Removed `axios`, `validator`, Babel, Jest, and the 2.x wrapper classes (`Service`, `Route`, `Consumer`, `Plugin`).
 
-[unreleased]: https://github.com/vitorecomp/kong-api-client/compare/v3.0.0...HEAD
+[unreleased]: https://github.com/vitorecomp/kong-api-client/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/vitorecomp/kong-api-client/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/vitorecomp/kong-api-client/commits/v3.0.0
