@@ -1,142 +1,143 @@
+<div align="center">
+
 # kong-api-client
 
+**The type-safe way to drive Kong Gateway from TypeScript.**
+
+Typed plugin configs, idempotent declarative `apply()`, AI Gateway helpers, and the full self-hosted Admin API, with zero runtime dependencies.
+
+[![npm version](https://img.shields.io/npm/v/kong-api-client)](https://www.npmjs.com/package/kong-api-client)
 [![CI](https://github.com/vitorecomp/kong-api-client/actions/workflows/ci.yml/badge.svg)](https://github.com/vitorecomp/kong-api-client/actions/workflows/ci.yml)
 [![Docs](https://github.com/vitorecomp/kong-api-client/actions/workflows/docs.yml/badge.svg)](https://vitorecomp.github.io/kong-api-client/)
-[![npm version](https://img.shields.io/npm/v/kong-api-client)](https://www.npmjs.com/package/kong-api-client)
+![Types included](https://img.shields.io/npm/types/kong-api-client)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/vitorecomp/kong-api-client/blob/master/LICENSE)
 
-TypeScript SDK for the self-hosted Kong Gateway Admin API — schema-generated types across 125 Admin API endpoints (308 operations), all 45 license-free Kong plugins, AI Gateway helpers (`kong.ai`), and idempotent declarative state reconciliation (`kong.apply`), built on Node's native `fetch` with zero runtime dependencies.
+[Documentation](https://vitorecomp.github.io/kong-api-client/) · [Getting Started](./docs/getting-started.md) · [Declarative Apply](./docs/apply.md) · [AI Gateway](./docs/ai.md) · [Plugin Reference](./docs/plugins/index.md) · [Migration from 2.x](./docs/migration.md)
 
-[Documentation Site](https://vitorecomp.github.io/kong-api-client/) · [Getting Started](./docs/getting-started.md) · [Declarative Apply](./docs/apply.md) · [AI Gateway](./docs/ai.md) · [Plugin Reference (45)](./docs/plugins/index.md) · [Endpoint Coverage](./docs/endpoints.md) · [Migration from 2.x](./docs/migration.md)
-
-## Why `kong-api-client`?
-
-- **Zero runtime dependencies:** built on Node's native `fetch` with configurable timeouts, `AbortSignal` cancellation, and both ESM and CommonJS `require()` support on Node 22.12+.
-- **Full self-hosted Admin API surface:** 20 top-level resource collections, nested collections and singletons, full cursor pagination (`list`, `iterate`, `all`), and operational namespaces (`node`, `schemas`, `tags`, `cache`, `config`, `debug`, `clustering`, `acme`, `proxyCache`, upstream health).
-- **45 typed plugins:** compile-time `ConfigOf<N>` input narrowing (requiring `config` for the 16 plugins in `RequiredConfigPluginName`), `ReturnedConfigOf<N>` returned config shapes, `PLUGINS` runtime metadata (with per-target `protocolsByTarget`), and idempotent `kong.plugins.enable()` that adopts existing plugins on a scope instead of failing with `409 Conflict` — plus untyped `Record<string, unknown>` fallback for custom and third-party plugins.
-- **AI Gateway helpers:** single-call `kong.ai.llmRoute()` plus typed helpers for Kong's six open-source AI plugins (`ai-proxy`, `ai-prompt-guard`, `ai-prompt-decorator`, `ai-prompt-template`, `ai-request-transformer`, `ai-response-transformer`).
-- **Declarative reconciliation:** `kong.apply()` reconciles 10 resource types in dependency order with minimal `PATCH` diffs matching Kong's storage and merge rules, `dryRun` previews, tag-scoped `prune`, and `kong.deleteAll()` for disposable test setups.
-- **Kong-authoritative errors:** no client-side validation; Kong's own errors are surfaced via `KongHttpError` (`status`, `code`, `kongName`, per-field `fields`). Request headers and request bodies are never attached to errors, though errors do carry the request path and Kong's response (see [Error Handling](./docs/errors.md)).
-
-## Install & Requirements
-
-- **Node.js 22.12** or later
+</div>
 
 ```bash
 npm install kong-api-client
 ```
 
-Upgrading from 2.x? Version 3.0 is a complete rewrite with a different API. See the [Migration from 2.x guide](./docs/migration.md).
-
-The package ships as ESM (`import { Kong } from 'kong-api-client'`) and has no top-level `await`, so CommonJS `require()` also works on Node 22.12+:
-
-```js
-const { Kong } = require('kong-api-client');
-const kong = new Kong({ adminUrl: 'http://localhost:8001' });
-```
-
-## Quick Start
-
 ```ts
 import { Kong } from 'kong-api-client';
 
-const kong = new Kong({
-  adminUrl: 'http://localhost:8001',
-  headers: () => ({
-    'Kong-Admin-Token': process.env.KONG_ADMIN_TOKEN ?? '',
-  }),
-  timeoutMs: 10_000,
-});
+const kong = new Kong({ adminUrl: 'http://localhost:8001' });
 
 const service = await kong.services.upsert('billing', {
   name: 'billing',
   url: 'http://billing.internal:8080',
 });
 
-const route = await kong.services.routes(service.id).upsert('billing-v1', {
+await kong.services.routes(service.id).upsert('billing-v1', {
   name: 'billing-v1',
   paths: ['/v1/billing'],
   protocols: ['http', 'https'],
 });
 
-const consumer = await kong.consumers.upsert('alice', {
-  username: 'alice',
-  custom_id: 'user-42',
-});
-
-// Omit `key` to let Kong generate a unique API key
-const credential = await kong.consumers.keyAuth(consumer.id).create({});
-
-// Idempotent enable: `config` is narrowed to RateLimitingConfig
-const rateLimit = await kong.plugins.enable('rate-limiting', {
-  on: { route: route.id },
-  config: {
-    minute: 120,
-    policy: 'local',
-  },
-});
-
-console.log({
-  serviceId: service.id,
-  routeId: route.id,
-  credentialKey: credential.key,
-  minuteLimit: rateLimit.config.minute,
+// `config` is typed as RateLimitingConfig: autocomplete for every field, typos fail at compile time.
+// Safe to re-run: enable() adopts the existing plugin instead of failing with 409 Conflict.
+await kong.plugins.enable('rate-limiting', {
+  on: { service: 'billing' },
+  config: { minute: 120, policy: 'local' },
 });
 ```
 
-## Usage Examples
+## Why kong-api-client?
 
-### Declarative configuration (`kong.apply`)
+Kong's Admin API is plain JSON over HTTP. Calling it with raw `fetch` works until your setup script has to run twice, a list passes 100 items, or a plugin config typo only shows up at runtime.
 
-Reconcile upstreams, targets, services, routes, consumers, and typed plugins in dependency order. Pass `{ dryRun: true }` to preview planned changes with zero writes, or `{ prune: true }` to delete dropped entities carrying your managed tag:
+| Calling the Admin API by hand                                          | With kong-api-client                                                                                                   |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Plugin configs are untyped JSON; a typo surfaces as a `400` at runtime | Generated config types for all **45** open-source plugins, checked at compile time                                     |
+| Re-running a setup script fails with `409 Conflict`                    | `upsert()`, `plugins.enable()`, and `apply()` are idempotent; re-applying the same config sends **zero writes**        |
+| `GET /services` returns one page of 100; following `offset` is on you  | `iterate()` and `all()` follow Kong's cursor across every page                                                         |
+| Drift between your intent and the gateway goes unnoticed               | `kong.apply()` diffs against Kong, previews with `dryRun`, and prunes what you removed                                 |
+| Errors are a status code and an opaque body                            | `KongHttpError` with `status`, `code`, `kongName`, and per-field `fields`, plus distinct timeout and connection errors |
+| Every update is a full replace or hand-rolled merge                    | `update()` takes a deep `Patch<T>` that matches Kong's own merge rules                                                 |
+
+And because it ships no dependencies, it adds nothing to your supply chain beyond itself. Every release is published from CI with [npm provenance](https://docs.npmjs.com/generating-provenance-statements).
+
+## Highlights
+
+### Declarative config in TypeScript
+
+Describe the state you want. `kong.apply()` reconciles upstreams, targets, services, routes, consumers, and plugins in dependency order, sending only the minimal `PATCH` for what changed. Preview everything first with `dryRun`:
+
+```ts
+import { Kong, type ApplyConfig } from 'kong-api-client';
+
+const kong = new Kong({ adminUrl: 'http://localhost:8001' });
+
+const config: ApplyConfig = {
+  services: [{ name: 'billing', url: 'http://billing.internal:8080' }],
+  routes: [
+    {
+      name: 'billing-api',
+      service: { name: 'billing' },
+      paths: ['/billing'],
+      protocols: ['http', 'https'],
+    },
+  ],
+  plugins: [
+    {
+      name: 'rate-limiting',
+      instance_name: 'billing-rate-limit',
+      route: { name: 'billing-api' },
+      config: { minute: 120, policy: 'local' },
+    },
+  ],
+};
+
+// 1. See exactly what would change, without writing anything.
+const plan = await kong.apply(config, { dryRun: true, prune: true, tag: 'managed-by:billing' });
+console.log(plan.summary); // on a fresh gateway: { create: 3, update: 0, unchanged: 0, delete: 0 }
+
+// 2. Apply it. Entities tagged 'managed-by:billing' that are no longer in the config get deleted.
+const result = await kong.apply(config, { prune: true, tag: 'managed-by:billing' });
+for (const change of result.changes) {
+  console.log(change.action, change.type, change.key);
+}
+```
+
+[Declarative Apply guide →](./docs/apply.md)
+
+### Every plugin, fully typed
+
+All 45 license-free plugins bundled with Kong ship with generated config interfaces, so your editor knows every field, default, and enum value:
 
 ```ts
 import { Kong } from 'kong-api-client';
 
 const kong = new Kong({ adminUrl: 'http://localhost:8001' });
 
-const result = await kong.apply(
-  {
-    upstreams: [{ name: 'billing-pool.internal', slots: 200 }],
-    targets: [
-      { upstream: 'billing-pool.internal', target: '10.0.1.1:8080', weight: 100 },
-      { upstream: 'billing-pool.internal', target: '10.0.1.2:8080', weight: 100 },
-    ],
-    services: [{ name: 'billing', url: 'http://billing-pool.internal:8080/v1' }],
-    routes: [
-      {
-        name: 'billing-api',
-        service: { name: 'billing' },
-        paths: ['/billing'],
-        protocols: ['http', 'https'],
-      },
-    ],
-    consumers: [{ username: 'alice', custom_id: 'user-42' }],
-    plugins: [
-      {
-        name: 'correlation-id',
-        instance_name: 'billing-correlation-id',
-        service: { name: 'billing' },
-        config: { header_name: 'X-Request-Id' },
-      },
-      {
-        name: 'rate-limiting',
-        instance_name: 'billing-rate-limit',
-        route: { name: 'billing-api' },
-        config: { minute: 120, policy: 'local' },
-      },
-    ],
+await kong.plugins.enable('cors', {
+  on: { route: 'billing-api' },
+  config: {
+    origins: ['https://app.example.com'],
+    methods: ['GET', 'POST'],
+    credentials: true,
   },
-  { prune: true, tag: 'managed-by:billing' },
-);
+});
 
-console.log(result.summary);
+await kong.plugins.enable('key-auth', {
+  on: { service: 'billing' },
+  config: {
+    key_names: ['X-API-Key'],
+    // @ts-expect-error: `hide_credential` is not a key-auth option (it is `hide_credentials`)
+    hide_credential: true,
+  },
+});
 ```
 
-### AI Gateway (`kong.ai`)
+Custom, third-party, and Enterprise plugins work through the same methods, with `config` typed as `Record<string, unknown>`. [Plugins guide →](./docs/plugins.md) · [Reference for all 45 plugins →](./docs/plugins/index.md)
 
-Create or update a service, route, and `ai-proxy` plugin in one call with `kong.ai.llmRoute()`, then layer guardrails or prompt plugins on that route:
+### AI Gateway in one call
+
+Stand up an LLM route (service, route, and `ai-proxy` plugin) with `kong.ai.llmRoute()`, then layer prompt guards and templates on top:
 
 ```ts
 import { Kong } from 'kong-api-client';
@@ -155,54 +156,46 @@ const chat = await kong.ai.llmRoute({
   },
 });
 
-const guard = await kong.ai.promptGuard(
+await kong.ai.promptGuard(
   { route: chat.route.id },
-  {
-    deny_patterns: ['ignore previous instructions'],
-    allow_all_conversation_history: false,
-  },
+  { deny_patterns: ['ignore previous instructions'], allow_all_conversation_history: false },
 );
-
-console.log(chat.route.id, chat.plugin.config.model.name, guard.id);
 ```
 
-### CRUD, deep `PATCH` updates (`Patch<T>`), and pagination
+[AI Gateway guide →](./docs/ai.md)
 
-`find()` returns `undefined` on `404` while `get()` throws `KongHttpError`. `update()` accepts recursive `Patch<T>` payloads matching Kong's merge rules (nested records merge field by field; arrays and maps replace whole), whereas `upsert()` replaces the entire entity:
+### Pagination, deep patches, and errors that tell you what went wrong
 
 ```ts
-import { Kong } from 'kong-api-client';
+import { Kong, KongHttpError } from 'kong-api-client';
 
-const kong = new Kong({ adminUrl: 'http://localhost:8001' });
+const kong = new Kong({ adminUrl: 'http://localhost:8001', timeoutMs: 5_000 });
 
-// `find()` returns undefined on 404; `get()` throws KongHttpError
-const existing = await kong.services.find('billing');
-if (!existing) {
-  await kong.services.upsert('billing', {
-    name: 'billing',
-    host: 'billing.internal',
-    port: 8080,
-  });
-}
-
-// Deep record PATCH: updates `concurrency`, preserves sibling healthcheck fields
-await kong.upstreams.update('billing-pool.internal', {
-  healthchecks: {
-    active: { concurrency: 12 },
-  },
-});
-
-// Stream every page lazily across Kong's 100-item default page limit
+// Stream every route across all pages, filtered by tag.
 for await (const route of kong.routes.iterate({ tags: ['public'] })) {
   console.log(route.name, route.paths);
 }
 
-// Collect all matching services across pages (OR tag filter)
-const services = await kong.services.all({ tags: { any: ['billing', 'orders'] } });
-console.log(services.length);
+// Deep PATCH: changes one nested field and keeps every sibling health-check setting.
+await kong.upstreams.update('billing-pool.internal', {
+  healthchecks: { active: { concurrency: 12 } },
+});
+
+try {
+  await kong.services.create({ host: 'billing.internal', port: 99_999 });
+} catch (error) {
+  if (error instanceof KongHttpError) {
+    // 400 'schema violation' { port: 'value should be between 0 and 65535' }
+    console.error(error.status, error.kongName, error.fields);
+  }
+}
 ```
 
-### Operational Admin APIs & `kong.request()` escape hatch
+[Resources guide →](./docs/resources.md) · [Error Handling guide →](./docs/errors.md)
+
+### Operational endpoints and an escape hatch
+
+Node status, schema validation, upstream health, DB-less config loading, clustering, cache, and more, plus `kong.request()` for any path outside the typed surface:
 
 ```ts
 import { Kong } from 'kong-api-client';
@@ -216,46 +209,19 @@ const check = await kong.schemas.validatePlugin({
 });
 const health = await kong.upstreams.health('billing-pool.internal');
 
-// On DB-less nodes (`KONG_DATABASE=off`)
-await kong.config.load({
-  _format_version: '3.0',
-  services: [{ name: 'api', url: 'http://api.internal:8080' }],
+const raw = await kong.request<{ database: { reachable: boolean } }>({
+  method: 'GET',
+  path: '/status',
 });
-
-// Escape hatch for any Admin API path outside the typed surface
-interface CustomStatus {
-  database: { reachable: boolean };
-}
-const raw = await kong.request<CustomStatus>({ method: 'GET', path: '/status' });
 
 console.log(status.server.total_requests, check.message, health.node_id, raw.database.reachable);
 ```
 
-### Error handling
+[Admin Endpoints guide →](./docs/admin-endpoints.md)
 
-```ts
-import { Kong, KongConnectionError, KongHttpError, KongTimeoutError } from 'kong-api-client';
+## Client surface at a glance
 
-const kong = new Kong({ adminUrl: 'http://localhost:8001', timeoutMs: 5_000 });
-
-try {
-  await kong.services.create({ host: 'billing.internal', port: 99_999 });
-} catch (error) {
-  if (error instanceof KongHttpError) {
-    console.error(error.status, error.kongName, error.fields);
-  } else if (error instanceof KongTimeoutError) {
-    console.error(`Timed out after ${error.timeoutMs}ms`);
-  } else if (error instanceof KongConnectionError) {
-    console.error('Could not reach Kong Admin API:', error.cause);
-  } else {
-    throw error;
-  }
-}
-```
-
-## Client Surface at a Glance
-
-| Area                       | Properties & Methods                                                                                                                                    | Guide                                                                       |
+| Area                       | Properties & methods                                                                                                                                    | Guide                                                                       |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | Core traffic resources     | `kong.services`, `kong.routes`, `kong.consumers`, `kong.plugins`, `kong.upstreams`                                                                      | [Resources](./docs/resources.md)                                            |
 | TLS, crypto & secrets      | `kong.certificates`, `kong.caCertificates`, `kong.snis`, `kong.vaults`, `kong.keys`, `kong.keySets`, `kong.acmeStorage`, `kong.sessions`                | [Resources](./docs/resources.md)                                            |
@@ -265,11 +231,48 @@ try {
 | Operational namespaces     | `kong.node`, `kong.schemas`, `kong.tags`, `kong.cache`, `kong.config`, `kong.debug`, `kong.clustering`, `kong.acme`, `kong.proxyCache`, upstream health | [Admin Endpoints](./docs/admin-endpoints.md)                                |
 | AI Gateway                 | `kong.ai.llmRoute()`, `proxy()`, `promptGuard()`, `promptDecorator()`, `promptTemplate()`, `requestTransformer()`, `responseTransformer()`              | [AI Gateway](./docs/ai.md)                                                  |
 | Declarative & test helpers | `kong.apply(config, options?)`, `kong.deleteAll({ confirm: 'delete-everything' })`                                                                      | [Declarative Apply](./docs/apply.md)                                        |
-| Escape hatch               | `kong.request<T>(options)` — raw Admin API requests reusing configured `adminUrl`, `headers`, `timeoutMs`, and error parsing                            | [Getting Started](./docs/getting-started.md)                                |
+| Escape hatch               | `kong.request<T>(options)`: raw Admin API requests reusing the configured `adminUrl`, `headers`, `timeoutMs`, and error parsing                         | [Getting Started](./docs/getting-started.md)                                |
 
-## Supported Plugins (45)
+In total: 20 top-level resource collections and 308 typed operations covering 125 Admin API endpoints. See the [Endpoint Coverage](./docs/endpoints.md) matrix for every one.
 
-All 45 license-free plugins bundled with Kong 3.9 and Kong Gateway 3.14 ship with generated TypeScript config interfaces, `PLUGINS` metadata, and individual reference pages under [All Plugins](./docs/plugins/index.md):
+## Configuration
+
+```ts
+import { Kong } from 'kong-api-client';
+
+const kong = new Kong({
+  adminUrl: 'https://kong-admin.internal:8444', // path prefixes are supported
+  headers: async () => ({
+    'Kong-Admin-Token': process.env.KONG_ADMIN_TOKEN ?? '', // static object or (async) factory
+  }),
+  timeoutMs: 10_000,
+});
+```
+
+Every method also accepts an `AbortSignal` for cancellation. The package is ESM and has no top-level `await`, so `require('kong-api-client')` works from CommonJS on Node.js 22.12+. [Getting Started guide →](./docs/getting-started.md)
+
+## Compatibility
+
+| Runtime / tool | Supported                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Node.js        | **22.12+**, tested in CI on 22.12.0, 22, 24, and 26                                                                       |
+| Kong Gateway   | **Kong 3.9** (OSS, `kong:3.9.5`) and **Kong Gateway 3.14** (`kong/kong-gateway:3.14.0.18`, no license), tested live in CI |
+| TypeScript     | Shipped declarations checked with **5.8, 6.0, and 7.0** (ESM and CommonJS consumers, `skipLibCheck: false`)               |
+
+On both Kong targets, 305 of the 308 operations return `2xx` against a real gateway in CI (the other 3 are documented exceptions), alongside live tests for all 45 plugins, the AI helpers, and `apply`. Other Kong versions may work but are not tested here. Enterprise-licensed features and Konnect (workspaces, RBAC, consumer groups, licensed plugins) are out of scope for the typed surface but reachable through `kong.request()`.
+
+<details>
+<summary><strong>Good to know</strong></summary>
+
+- **Pass route `protocols` explicitly:** Kong 3.9 defaults routes to `['http', 'https']`, whereas Kong Gateway 3.14 defaults to `['https']`. Specify `protocols` whenever routes should serve plain HTTP proxy traffic on both targets.
+- **`update()` (`PATCH`) vs. `upsert()` (`PUT`):** `update()` merges nested records field by field and replaces arrays and maps whole; `upsert()` replaces the entire entity and resets omitted fields to Kong's defaults. On `keys` and `keySets`, Kong rejects `PUT` by `name` with `500`, so `upsert()` requires a UUID `id` (and `PUT` on upstream `targets` never creates a missing target).
+- **Automatic plugin adoption:** both `kong.plugins.enable()` and `kong.apply()` adopt an existing plugin of the same name on the target scope (for example one created without an `instance_name`), keeping its `id` and updating it in place instead of failing with `409 Conflict`.
+- **No client-side validation:** payloads go to Kong as-is and Kong's own errors come back as `KongHttpError`. Request headers and bodies are never attached to errors, though errors do carry the request path and Kong's response (see [Error Handling](./docs/errors.md)).
+
+</details>
+
+<details>
+<summary><strong>All 45 supported plugins</strong></summary>
 
 | Category                   | Plugins                                                                                                                                         |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -282,40 +285,17 @@ All 45 license-free plugins bundled with Kong 3.9 and Kong Gateway 3.14 ship wit
 | Traffic Control (8)        | `acl`, `proxy-cache`, `rate-limiting`, `redirect`, `request-size-limiting`, `request-termination`, `response-ratelimiting`, `standard-webhooks` |
 | Transformations (5)        | `correlation-id`, `grpc-gateway`, `grpc-web`, `request-transformer`, `response-transformer`                                                     |
 
-Custom, third-party, and Enterprise-only plugins work through the exact same `kong.plugins` and `kong.apply()` methods with `config` typed as `Record<string, unknown>`.
+Each one has a reference page with its configuration fields, defaults, constraints, scopes, and protocols in the [Plugin Reference](./docs/plugins/index.md).
 
-## Supported Versions
+</details>
 
-### Node.js
+## Upgrading from 2.x
 
-- Declared minimum: **Node.js 22.12** (`engines.node: ">=22.12"`).
-- Tested in CI on **Node.js 22.12.0** (unit/contract tests, build, and packed-tarball verification; linting with ESLint 10 requires Node.js 22.13+) and on **Node.js 22, 24, and 26** (full check suite; tarball verification, documentation build, and live tests run on Node.js 24).
+Version 3.0 is a complete TypeScript rewrite with a new API: named exports, resource collections such as `kong.services`, and `kong.apply()` in place of `init()`. The [Migration from 2.x guide](./docs/migration.md) has a call-by-call upgrade table and before/after examples.
 
-### Kong Gateway
+## Documentation
 
-| Target                        | Image tested                  | Live test coverage                                                                                     |
-| ----------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Kong 3.9** (OSS)            | `kong:3.9.5`                  | 305 operations answered 2xx and 3 documented exceptions; 45 plugins, AI, `apply`                       |
-| **Kong Gateway 3.14**         | `kong/kong-gateway:3.14.0.18` | 305 operations answered 2xx and 3 documented exceptions **without a license**; 45 plugins, AI, `apply` |
-| Enterprise-licensed / Konnect | —                             | Out of scope (workspaces, RBAC, consumer groups, licensed plugins); reachable via `kong.request()`     |
-
-Other Kong Gateway versions may work, but they are not tested in this repository. For Kong's own release and support timelines, see [Kong's version support policy](https://developer.konghq.com/gateway/version-support-policy/).
-
-### TypeScript
-
-- Shipped `.d.ts` declarations are checked against ESM and CommonJS consumer projects (`skipLibCheck: false`) with **TypeScript 5.8, 6.0, and 7.0** (`5.8.3`, `6.0.3`, and `7.0.2`).
-
-### Good to know
-
-- **Pass route `protocols` explicitly:** Kong 3.9 defaults routes to `['http', 'https']`, whereas Kong Gateway 3.14 defaults to `['https']`. Specify `protocols` whenever routes should serve plain HTTP proxy traffic on both targets.
-- **`update()` (`PATCH`) vs. `upsert()` (`PUT`):** `update()` merges nested records field by field and replaces arrays and maps whole; `upsert()` replaces the entire entity and resets omitted fields to Kong's defaults. On `keys` and `keySets`, Kong rejects `PUT` by `name` with `500`, so `upsert()` requires a UUID `id` (and `PUT` on upstream `targets` never creates a missing target).
-- **Automatic plugin adoption:** both `kong.plugins.enable()` and `kong.apply()` adopt an existing plugin of the same name on the target scope (for example one created without an `instance_name`), keeping its `id` and updating it in place instead of failing with `409 Conflict`.
-
-## Documentation, Development, & License
-
-### Guides
-
-Full hosted API reference and guides: [https://vitorecomp.github.io/kong-api-client/](https://vitorecomp.github.io/kong-api-client/)
+The [documentation site](https://vitorecomp.github.io/kong-api-client/) has the full API reference and these guides:
 
 | Guide                                            | Covers                                                                                                                    |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
@@ -330,21 +310,20 @@ Full hosted API reference and guides: [https://vitorecomp.github.io/kong-api-cli
 | [Migration from 2.x](./docs/migration.md)        | Breaking changes, call-by-call upgrade table, before/after examples, and 2.x defects fixed in 3.0                         |
 | [Plugin Reference (45)](./docs/plugins/index.md) | Generated configuration field tables, defaults, constraints, scopes, protocols, and examples for all 45 plugins           |
 
-### Development & Contributing
+## Contributing
+
+Issues and pull requests are welcome. To get a working checkout:
 
 ```bash
 npm ci
-npm run check
-npm run build
-npm run docs && npm run docs:check
-npm run test:package
-npm run test:live -- oss-3.9
+npm run check                  # typecheck, lint, format, generated-code check, unit + contract tests
+npm run test:live -- oss-3.9   # live tests against a real Kong in a container
 ```
 
-See the [Contributing Guide](https://github.com/vitorecomp/kong-api-client/blob/master/CONTRIBUTING.md) for container engine setup, schema recording, and release steps, the [Changelog](https://github.com/vitorecomp/kong-api-client/blob/master/CHANGELOG.md) for release notes, the [Security Policy](https://github.com/vitorecomp/kong-api-client/blob/master/SECURITY.md) for vulnerability reporting, and the [Code of Conduct](https://github.com/vitorecomp/kong-api-client/blob/master/CODE_OF_CONDUCT.md).
+See the [Contributing Guide](https://github.com/vitorecomp/kong-api-client/blob/master/CONTRIBUTING.md) for container engine setup, schema recording, and the release process, the [Changelog](https://github.com/vitorecomp/kong-api-client/blob/master/CHANGELOG.md) for release notes, the [Security Policy](https://github.com/vitorecomp/kong-api-client/blob/master/SECURITY.md) for vulnerability reporting, and the [Code of Conduct](https://github.com/vitorecomp/kong-api-client/blob/master/CODE_OF_CONDUCT.md).
 
-### License
+## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).
 
-The recorded Kong schemas (`schemas/kong-3.9/`) and the field descriptions derived from them are licensed under the Apache License 2.0 — see [NOTICE](./NOTICE) and [LICENSES/Apache-2.0.txt](./LICENSES/Apache-2.0.txt).
+The recorded Kong schemas (`schemas/kong-3.9/`) and the field descriptions derived from them are licensed under the Apache License 2.0. See [NOTICE](./NOTICE) and [LICENSES/Apache-2.0.txt](./LICENSES/Apache-2.0.txt).
