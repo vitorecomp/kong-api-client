@@ -1,5 +1,5 @@
 /** Package version. */
-export const VERSION = '3.0.0-rc.1';
+export const VERSION = '3.0.0';
 
 export { Kong } from './client.js';
 

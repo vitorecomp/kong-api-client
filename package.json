@@ -1,6 +1,6 @@
 {
   "name": "kong-api-client",
-  "version": "3.0.0-rc.1",
+  "version": "3.0.0",
   "description": "TypeScript SDK for the self-hosted Kong Gateway Admin API with typed plugins, AI Gateway helpers, and declarative apply",
   "type": "module",
   "exports": {

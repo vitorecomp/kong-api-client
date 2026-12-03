@@ -5,9 +5,6 @@ group: Guides
 
 # Getting Started
 
-> [!NOTE]
-> `kong-api-client` 3.0 is currently a **release candidate** (`3.0.0-rc.1`). Once published to npm, install it from the `next` dist-tag (`npm install kong-api-client@next`). Plain `npm install kong-api-client` still installs 2.x, which has a different API (see [Migration from 2.x](./migration.md)).
-
 `kong-api-client` is a TypeScript client for the Admin API of a self-hosted Kong Gateway. It uses Node's built-in `fetch` and has zero runtime dependencies.
 
 ## Requirements
@@ -17,13 +14,11 @@ group: Guides
 
 ## Install
 
-Install the 3.0 release candidate from the `next` dist-tag (available once published):
-
 ```bash
-npm install kong-api-client@next
+npm install kong-api-client
 ```
 
-Plain `npm install kong-api-client` still installs 2.x. Upgrading from 2.x? See [Migration from 2.x](./migration.md).
+Upgrading from 2.x? Version 3.0 is a complete rewrite with a different API. See [Migration from 2.x](./migration.md).
 
 ## Creating a client
 

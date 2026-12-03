@@ -6,9 +6,6 @@
 ![Node.js >= 22.12](https://img.shields.io/badge/node-%3E%3D22.12-339933)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/vitorecomp/kong-api-client/blob/master/LICENSE)
 
-> [!NOTE]
-> `kong-api-client` 3.0 is currently a **release candidate** (`3.0.0-rc.1`). Once published to npm, install it with `npm install kong-api-client@next`. Plain `npm install kong-api-client` still installs 2.x (see [Migration from 2.x](./docs/migration.md)).
-
 TypeScript SDK for the self-hosted Kong Gateway Admin API — schema-generated types across 125 Admin API endpoints (308 operations), all 45 license-free Kong plugins, AI Gateway helpers (`kong.ai`), and idempotent declarative state reconciliation (`kong.apply`), built on Node's native `fetch` with zero runtime dependencies.
 
 [Documentation Site](https://vitorecomp.github.io/kong-api-client/) · [Getting Started](./docs/getting-started.md) · [Declarative Apply](./docs/apply.md) · [AI Gateway](./docs/ai.md) · [Plugin Reference (45)](./docs/plugins/index.md) · [Endpoint Coverage](./docs/endpoints.md) · [Migration from 2.x](./docs/migration.md)
@@ -26,13 +23,11 @@ TypeScript SDK for the self-hosted Kong Gateway Admin API — schema-generated t
 
 - **Node.js 22.12** or later
 
-Install the 3.0 release candidate from the `next` dist-tag (available once published):
-
 ```bash
-npm install kong-api-client@next
+npm install kong-api-client
 ```
 
-Plain `npm install kong-api-client` still installs 2.x. Upgrading from 2.x? See the [Migration from 2.x guide](./docs/migration.md).
+Upgrading from 2.x? Version 3.0 is a complete rewrite with a different API. See the [Migration from 2.x guide](./docs/migration.md).
 
 The package ships as ESM (`import { Kong } from 'kong-api-client'`) and has no top-level `await`, so CommonJS `require()` also works on Node 22.12+:
 

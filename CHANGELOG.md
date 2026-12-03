@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-02
+
 ### Added
 
 - Complete TypeScript rewrite targeting **Node.js 22.12+** with native `fetch` and zero runtime dependencies (ESM package, also loadable via CommonJS `require()` on Node 22.12+), verified live against **Kong 3.9** (OSS) and **Kong Gateway 3.14** (unlicensed).
@@ -43,4 +45,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Removed `axios`, `validator`, Babel, Jest, and the 2.x wrapper classes (`Service`, `Route`, `Consumer`, `Plugin`).
 
-[unreleased]: https://github.com/vitorecomp/kong-api-client/commits/master
+[unreleased]: https://github.com/vitorecomp/kong-api-client/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/vitorecomp/kong-api-client/commits/v3.0.0
